@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
@@ -256,7 +257,7 @@ fun HomeScreen(
                 Text("Salam", color = Mut, fontSize = 13.sp)
                 Text("Owly P", color = Txt, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             }
-            IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Home, "Yenilə", tint = Mut) }
+            IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "Yenilə", tint = Mut) }
         }
 
         update?.let { rel ->
