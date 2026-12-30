@@ -29,7 +29,23 @@ jobs:
       - name: Generate Gradle wrapper
         run: gradle wrapper --gradle-version 8.9
 
+      - name: Decode signing keystore (secret varsa)
+        env:
+          KS: ${{ secrets.OWLY_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/owly.keystore"
+            echo "OWLY_KEYSTORE_PATH=$RUNNER_TEMP/owly.keystore" >> "$GITHUB_ENV"
+            echo "Keystore hazırdır — sabit açarla imzalanacaq."
+          else
+            echo "OWLY_KEYSTORE_B64 secret-i yoxdur — standart debug açarı ilə imzalanır."
+          fi
+
       - name: Build debug APK
+        env:
+          OWLY_STORE_PASSWORD: ${{ secrets.OWLY_STORE_PASSWORD }}
+          OWLY_KEY_ALIAS: ${{ secrets.OWLY_KEY_ALIAS }}
+          OWLY_KEY_PASSWORD: ${{ secrets.OWLY_KEY_PASSWORD }}
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK (artifact)

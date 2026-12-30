@@ -4,6 +4,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Versiya CI build nömrəsindən gəlir (GitHub Actions avtomatik GITHUB_RUN_NUMBER verir).
+// Lokal build-də 0 olur. Release teqi (v1.0.N) ilə eyni N dəyərindən istifadə olunur.
+val runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInt()
+
 android {
     namespace = "com.owly.kids"
     compileSdk = 34
@@ -12,8 +16,24 @@ android {
         applicationId = "com.owly.kids"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = runNumber
+        versionName = "1.0.$runNumber"
+    }
+
+    signingConfigs {
+        // Açar repoda saxlanmır. CI zamanı GitHub Secrets-dən gələn keystore
+        // istifadə olunur ki, bütün build-lər eyni açarla imzalansın (yeniləmələr
+        // "signature mismatch" vermədən üstünə quraşdırılsın). Lokal build-də
+        // secret yoxdursa, Gradle öz standart debug açarını işlədir.
+        getByName("debug") {
+            val ksPath = System.getenv("OWLY_KEYSTORE_PATH")
+            if (ksPath != null && file(ksPath).exists()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("OWLY_STORE_PASSWORD")
+                keyAlias = System.getenv("OWLY_KEY_ALIAS")
+                keyPassword = System.getenv("OWLY_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -34,6 +54,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -45,5 +66,6 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.google.android.material:material:1.12.0")
 }
