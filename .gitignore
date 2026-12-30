@@ -12,3 +12,8 @@
 # imza açarı repoya qoyulmur
 *.keystore
 *.jks
+
+# python
+__pycache__/
+*.pyc
+server/owly.db*
