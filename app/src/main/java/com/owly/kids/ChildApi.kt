@@ -1,0 +1,64 @@
+package com.owly.kids
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Owly backend klienti (uşaq tərəfi).
+ * Pairing kodu ilə qoşulur, sonra device_token ilə məlumat göndərir.
+ */
+object ChildApi {
+    const val DEFAULT_BASE = "http://31.57.156.77:8700"
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("owly", Context.MODE_PRIVATE)
+    fun baseUrl(ctx: Context) = prefs(ctx).getString("base_url", DEFAULT_BASE) ?: DEFAULT_BASE
+    fun deviceToken(ctx: Context): String? = prefs(ctx).getString("device_token", null)
+    fun isBound(ctx: Context) = deviceToken(ctx) != null
+    fun setBound(ctx: Context, token: String, childId: Int) =
+        prefs(ctx).edit().putString("device_token", token).putInt("child_id", childId).apply()
+    fun unbind(ctx: Context) = prefs(ctx).edit().remove("device_token").remove("child_id").apply()
+
+    data class ApiException(val msgText: String) : Exception(msgText)
+
+    private fun post(ctx: Context, path: String, body: JSONObject): String {
+        val conn = (URL(baseUrl(ctx) + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15000; readTimeout = 20000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+        }
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        val code = conn.responseCode
+        val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+            ?.bufferedReader()?.use { it.readText() } ?: ""
+        if (code !in 200..299) {
+            val detail = try { JSONObject(text).optString("detail", text) } catch (e: Exception) { text }
+            throw ApiException(detail.ifBlank { "Xəta ($code)" })
+        }
+        return text
+    }
+
+    /** Pairing kodu ilə qoşulur; uğurlu olsa device_token saxlayır. */
+    fun bind(ctx: Context, code: String, deviceName: String) {
+        val r = JSONObject(post(ctx, "/child/bind",
+            JSONObject().put("code", code).put("device_name", deviceName)))
+        setBound(ctx, r.getString("device_token"), r.getInt("child_id"))
+    }
+
+    fun sendUsage(ctx: Context, date: String, totalMs: Long, apps: List<AppUsage>) {
+        val token = deviceToken(ctx) ?: return
+        val arr = JSONArray()
+        apps.take(50).forEach { arr.put(JSONObject().put("pkg", it.packageName).put("label", it.label).put("ms", it.foregroundMillis)) }
+        post(ctx, "/child/usage", JSONObject()
+            .put("device_token", token).put("date", date).put("total_ms", totalMs).put("apps", arr))
+    }
+
+    fun sendLocation(ctx: Context, lat: Double, lng: Double, ts: Long) {
+        val token = deviceToken(ctx) ?: return
+        post(ctx, "/child/location", JSONObject()
+            .put("device_token", token).put("lat", lat).put("lng", lng).put("ts", ts))
+    }
+}

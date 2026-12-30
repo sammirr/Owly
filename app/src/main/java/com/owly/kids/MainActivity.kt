@@ -1,66 +1,57 @@
 package com.owly.kids
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
 
 val OwlyTeal = Color(0xFF14B8A6)
 val OwlyAmber = Color(0xFFF59E0B)
 val OwlyBg = Color(0xFF0B0F12)
 val OwlySurface = Color(0xFF12181C)
+val OwlyMut = Color(0xFF8CA0A0)
+
+fun scheduleSync(ctx: android.content.Context) {
+    val periodic = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES).build()
+    WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
+        "owly-sync", ExistingPeriodicWorkPolicy.KEEP, periodic
+    )
+    WorkManager.getInstance(ctx).enqueue(OneTimeWorkRequestBuilder<SyncWorker>().build())
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = OwlyTeal,
-                    background = OwlyBg,
-                    surface = OwlySurface
-                )
-            ) {
-                Surface(modifier = Modifier.fillMaxSize(), color = OwlyBg) {
-                    HomeScreen()
-                }
+            MaterialTheme(colorScheme = darkColorScheme(primary = OwlyTeal, background = OwlyBg, surface = OwlySurface)) {
+                Surface(Modifier.fillMaxSize(), color = OwlyBg) { HomeScreen() }
             }
         }
     }
@@ -74,70 +65,61 @@ fun HomeScreen() {
     var refresh by remember { mutableIntStateOf(0) }
     var hasAccess by remember { mutableStateOf(false) }
     var usage by remember { mutableStateOf<List<AppUsage>>(emptyList()) }
+    var bound by remember { mutableStateOf(ChildApi.isBound(context)) }
 
     var update by remember { mutableStateOf<Updater.Release?>(null) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
+
+    val locPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (ChildApi.isBound(context)) scheduleSync(context)
+    }
 
     LaunchedEffect(refresh) {
         hasAccess = UsageRepository.hasUsageAccess(context)
         usage = if (hasAccess) UsageRepository.todayUsage(context) else emptyList()
     }
-
-    // Açılanda yeniləməni yoxla
     LaunchedEffect(Unit) {
         val latest = withContext(Dispatchers.IO) { Updater.fetchLatest() }
         if (latest != null && Updater.isNewer(latest)) update = latest
+        if (ChildApi.isBound(context)) scheduleSync(context)
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Owly", color = OwlyTeal, fontSize = 30.sp, fontWeight = FontWeight.Medium)
-        Text(
-            "Ekran vaxtı və tətbiq hesabatı  ·  v${BuildConfig.VERSION_NAME}",
-            color = Color(0xFF8CA0A0),
-            fontSize = 14.sp
-        )
+    Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState())) {
+        Text("Owly C", color = OwlyTeal, fontSize = 30.sp, fontWeight = FontWeight.Medium)
+        Text("Ekran vaxtı · məkan · v${BuildConfig.VERSION_NAME}", color = OwlyMut, fontSize = 14.sp)
         Spacer(Modifier.height(16.dp))
 
         update?.let { rel ->
-            UpdateCard(
-                release = rel,
-                status = updateStatus,
-                onUpdate = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !Updater.canInstall(context)) {
-                        // Əvvəl "naməlum mənbə" icazəsi lazımdır
-                        context.startActivity(
-                            Intent(
-                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                Uri.parse("package:" + context.packageName)
-                            )
-                        )
-                        return@UpdateCard
-                    }
-                    val url = rel.apkUrl
-                    if (url == null) {
-                        updateStatus = "Yeniləmə faylı tapılmadı"
-                        return@UpdateCard
-                    }
-                    scope.launch {
-                        updateStatus = "Endirilir..."
-                        val file = withContext(Dispatchers.IO) { Updater.downloadApk(context, url) }
-                        if (file != null) {
-                            updateStatus = "Quraşdırılır..."
-                            Updater.installApk(context, file)
-                        } else {
-                            updateStatus = "Endirmə alınmadı, yenidən cəhd et"
-                        }
-                    }
+            UpdateCard(rel, updateStatus) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !Updater.canInstall(context)) {
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + context.packageName))); return@UpdateCard
                 }
-            )
+                scope.launch {
+                    updateStatus = "Endirilir..."
+                    val f = withContext(Dispatchers.IO) { Updater.downloadApk(context, rel.apkUrl) }
+                    if (f != null) { updateStatus = "Quraşdırılır..."; Updater.installApk(context, f) }
+                    else updateStatus = "Alınmadı"
+                }
+            }
             Spacer(Modifier.height(16.dp))
         }
 
+        // Qoşulma (pairing)
+        ConnectionCard(
+            bound = bound,
+            onBound = {
+                bound = true
+                locPerm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                scheduleSync(context)
+            },
+            onUnbind = { ChildApi.unbind(context); bound = false }
+        )
+        Spacer(Modifier.height(16.dp))
+
         if (!hasAccess) {
             PermissionCard(
-                onOpenSettings = {
-                    context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                },
+                onOpenSettings = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
                 onRefresh = { refresh++ }
             )
         } else {
@@ -146,11 +128,53 @@ fun HomeScreen() {
             Button(onClick = { refresh++ }) { Text("Yenilə") }
             Spacer(Modifier.height(14.dp))
             if (usage.isEmpty()) {
-                Text("Bu gün üçün istifadə məlumatı yoxdur.", color = Color(0xFF8CA0A0))
+                Text("Bu gün üçün istifadə məlumatı yoxdur.", color = OwlyMut)
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.heightIn(max = 400.dp)) {
                     items(usage) { app -> UsageRow(app) }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun ConnectionCard(bound: Boolean, onBound: () -> Unit, onUnbind: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    Card(colors = CardDefaults.cardColors(containerColor = OwlySurface)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            if (bound) {
+                Text("✓ Valideyn tətbiqinə qoşulub", color = Color(0xFF22C55E), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(6.dp))
+                Text("Ekran vaxtı və məkan avtomatik göndərilir.", color = OwlyMut, fontSize = 13.sp)
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = onUnbind) { Text("Ayır") }
+            } else {
+                Text("Valideyn tətbiqinə qoşul", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(6.dp))
+                Text("Owly P-də \"Uşaq əlavə et\" ilə çıxan 6 rəqəmli kodu yaz.", color = OwlyMut, fontSize = 13.sp)
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(code, { if (it.length <= 6) code = it.filter { c -> c.isDigit() } },
+                    label = { Text("Pairing kodu") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                status?.let { Spacer(Modifier.height(8.dp)); Text(it, color = OwlyAmber, fontSize = 13.sp) }
+                Spacer(Modifier.height(10.dp))
+                Button(enabled = !busy && code.length == 6, onClick = {
+                    busy = true; status = "Qoşulur..."
+                    scope.launch {
+                        val err = withContext(Dispatchers.IO) {
+                            try { ChildApi.bind(context, code, android.os.Build.MODEL ?: "Uşağın telefonu"); null }
+                            catch (e: ChildApi.ApiException) { e.msgText }
+                            catch (e: Exception) { "Serverə qoşulmaq alınmadı" }
+                        }
+                        busy = false
+                        if (err == null) { status = null; onBound() } else status = err
+                    }
+                }) { Text(if (busy) "..." else "Qoşul") }
             }
         }
     }
@@ -165,10 +189,7 @@ fun UpdateCard(release: Updater.Release, status: String?, onUpdate: () -> Unit) 
             Text(release.name, color = Color(0xFFB8C4C4), fontSize = 14.sp)
             Spacer(Modifier.height(12.dp))
             Button(onClick = onUpdate) { Text("İndi yenilə") }
-            if (status != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(status, color = OwlyAmber, fontSize = 13.sp)
-            }
+            status?.let { Spacer(Modifier.height(8.dp)); Text(it, color = OwlyAmber, fontSize = 13.sp) }
         }
     }
 }
@@ -179,12 +200,8 @@ fun PermissionCard(onOpenSettings: () -> Unit, onRefresh: () -> Unit) {
         Column(Modifier.padding(18.dp)) {
             Text("İcazə lazımdır", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(8.dp))
-            Text(
-                "Tətbiq istifadə hesabatını göstərə bilmək üçün \"Usage access\" (İstifadəyə giriş) " +
-                    "icazəsini ver. Açılan siyahıdan Owly-ni seç və icazəni aktiv et.",
-                color = Color(0xFFB8C4C4),
-                fontSize = 14.sp
-            )
+            Text("Ekran vaxtı hesabatı üçün \"Usage access\" icazəsini ver. Siyahıdan Owly C-ni seç.",
+                color = Color(0xFFB8C4C4), fontSize = 14.sp)
             Spacer(Modifier.height(14.dp))
             Button(onClick = onOpenSettings) { Text("Ayarları aç") }
             Spacer(Modifier.height(8.dp))
@@ -197,7 +214,7 @@ fun PermissionCard(onOpenSettings: () -> Unit, onRefresh: () -> Unit) {
 fun TotalCard(totalMillis: Long) {
     Card(colors = CardDefaults.cardColors(containerColor = OwlySurface)) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Text("Bu gün ümumi ekran vaxtı", color = Color(0xFF8CA0A0), fontSize = 14.sp)
+            Text("Bu gün ümumi ekran vaxtı", color = OwlyMut, fontSize = 14.sp)
             Spacer(Modifier.height(6.dp))
             Text(formatDuration(totalMillis), color = OwlyTeal, fontSize = 26.sp, fontWeight = FontWeight.Medium)
         }
@@ -207,10 +224,7 @@ fun TotalCard(totalMillis: Long) {
 @Composable
 fun UsageRow(app: AppUsage) {
     Card(colors = CardDefaults.cardColors(containerColor = OwlySurface)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(app.label, color = Color.White, fontSize = 15.sp)
             Text(formatDuration(app.foregroundMillis), color = OwlyTeal, fontSize = 15.sp)
         }
