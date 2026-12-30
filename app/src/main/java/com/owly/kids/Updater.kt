@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
-import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -12,33 +12,31 @@ import java.net.URL
 
 /**
  * Uşaq tətbiqinin öz-özünü GitHub Release-dən yeniləməsi.
- * Repo iki tətbiq paylaşdığı üçün yalnız "owly-child.apk" olan Release-ə baxır.
+ * Tək "latest" release var; versiya release adından (Owly v1.0.N) oxunur,
+ * APK isə "owly-child.apk" asset-indən.
  */
 object Updater {
-    private const val RELEASES = "https://api.github.com/repos/sammirr/Owly/releases"
+    private const val LATEST = "https://api.github.com/repos/sammirr/Owly/releases/latest"
     private const val ASSET = "owly-child.apk"
 
     data class Release(val versionCode: Int, val name: String, val apkUrl: String)
 
     fun fetchLatest(): Release? {
         return try {
-            val conn = (URL(RELEASES).openConnection() as HttpURLConnection).apply {
+            val conn = (URL(LATEST).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000; readTimeout = 15000
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "Owly-Child")
             }
             if (conn.responseCode != 200) return null
-            val arr = JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
-            for (i in 0 until arr.length()) {
-                val rel = arr.getJSONObject(i)
-                val assets = rel.optJSONArray("assets") ?: continue
-                for (j in 0 until assets.length()) {
-                    val a = assets.getJSONObject(j)
-                    if (a.optString("name") == ASSET) {
-                        val tag = rel.optString("tag_name", "")
-                        val code = tag.substringAfterLast('.').toIntOrNull() ?: continue
-                        return Release(code, rel.optString("name", tag), a.optString("browser_download_url"))
-                    }
+            val rel = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val name = rel.optString("name", "")
+            val code = name.substringAfterLast('.').trim().toIntOrNull() ?: return null
+            val assets = rel.optJSONArray("assets") ?: return null
+            for (j in 0 until assets.length()) {
+                val a = assets.getJSONObject(j)
+                if (a.optString("name") == ASSET) {
+                    return Release(code, name, a.optString("browser_download_url"))
                 }
             }
             null

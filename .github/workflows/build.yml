@@ -70,10 +70,12 @@ jobs:
           name: owly-apks
           path: out/*.apk
 
-      - name: Publish both APKs to one Release
+      # Tək sabit release "latest" — hər build onu yeniləyir, yenisini yaratmır.
+      # Beləcə həmişə bir release qalır, silməyə ehtiyac yoxdur.
+      - name: Publish both APKs to the single release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
+          tag_name: latest
           name: Owly v1.0.${{ github.run_number }}
           body: |
             Owly valideyn nəzarəti — iki tətbiq:
