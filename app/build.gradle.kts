@@ -4,8 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Versiya CI build nömrəsindən gəlir (GitHub Actions avtomatik GITHUB_RUN_NUMBER verir).
-// Lokal build-də 0 olur. Release teqi (v1.0.N) ilə eyni N dəyərindən istifadə olunur.
+// Version comes from the CI build number (GitHub Actions sets GITHUB_RUN_NUMBER).
+// Locally it is 0. The same N is used as the release tag (v1.0.N).
 val runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInt()
 
 android {
@@ -21,10 +21,10 @@ android {
     }
 
     signingConfigs {
-        // Açar repoda saxlanmır. CI zamanı GitHub Secrets-dən gələn keystore
-        // istifadə olunur ki, bütün build-lər eyni açarla imzalansın (yeniləmələr
-        // "signature mismatch" vermədən üstünə quraşdırılsın). Lokal build-də
-        // secret yoxdursa, Gradle öz standart debug açarını işlədir.
+        // The key is not stored in the repo. On CI a keystore coming from GitHub
+        // Secrets is used so every build is signed with the same key (so updates
+        // install over each other without a "signature mismatch"). Locally, if the
+        // secret is missing, Gradle uses its own default debug key.
         getByName("debug") {
             val ksPath = System.getenv("OWLY_KEYSTORE_PATH")
             if (ksPath != null && file(ksPath).exists()) {

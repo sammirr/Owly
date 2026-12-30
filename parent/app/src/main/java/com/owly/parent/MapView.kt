@@ -8,8 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 
 /**
- * Real xəritə — WebView + Leaflet + CartoDB dark döşəmələri (API açarı lazım deyil).
- * Yüklənəndən sonra invalidateSize çağırılır ki, boş qalmasın.
+ * Real map — WebView + Leaflet + CartoDB dark tiles (no API key needed).
+ * invalidateSize is called after load so the map does not stay blank.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable

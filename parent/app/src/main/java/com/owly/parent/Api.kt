@@ -7,8 +7,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Owly backend klienti (valideyn tərəfi).
- * Server ünvanı sabitdir, sonra Ayarlardan dəyişilə bilər.
+ * Owly backend client (parent side).
+ * The server address is fixed; it can later be changed from Settings.
  */
 object Api {
     // keyubu VPS — HTTPS qurulandan sonra https://owly.nxy.io olacaq
@@ -92,7 +92,7 @@ object Api {
     data class AppTime(val label: String, val ms: Long)
     data class DayUsage(val date: String, val totalMs: Long, val apps: List<AppTime>)
 
-    /** Son günlərin ekran vaxtı + tətbiq üzrə, ən son gün üstdə. */
+    /** Recent days of screen time + per-app, most recent day first. */
     fun usageDetailed(ctx: Context, childId: Int): List<DayUsage> {
         val r = JSONObject(request(ctx, "GET", "/parent/child/$childId/usage", auth = true))
         val arr = r.getJSONArray("usage")

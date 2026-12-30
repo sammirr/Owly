@@ -7,8 +7,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Owly backend klienti (uşaq tərəfi).
- * Pairing kodu ilə qoşulur, sonra device_token ilə məlumat göndərir.
+ * Owly backend client (child side).
+ * Binds with a pairing code, then reports data using the device token.
  */
 object ChildApi {
     const val DEFAULT_BASE = "http://31.57.156.77:8700"
@@ -41,7 +41,7 @@ object ChildApi {
         return text
     }
 
-    /** Pairing kodu ilə qoşulur; uğurlu olsa device_token saxlayır. */
+    /** Binds with the pairing code; on success stores the device token. */
     fun bind(ctx: Context, code: String, deviceName: String) {
         val r = JSONObject(post(ctx, "/child/bind",
             JSONObject().put("code", code).put("device_name", deviceName)))

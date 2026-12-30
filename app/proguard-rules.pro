@@ -1,1 +1,1 @@
-# Owly Kids — ProGuard rules (boş saxlanılır, lazım olduqca əlavə et)
+# Owly Kids — ProGuard rules (kept empty, add as needed)

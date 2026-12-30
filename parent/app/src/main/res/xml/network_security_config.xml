@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Test mərhələsi: HTTPS qurulana qədər serverə http icazəsi -->
+    <!-- Test phase: allow http to the server until HTTPS is set up -->
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="true">31.57.156.77</domain>
         <domain includeSubdomains="true">owly.nxy.io</domain>

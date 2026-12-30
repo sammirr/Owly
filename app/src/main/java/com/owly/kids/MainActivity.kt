@@ -105,7 +105,7 @@ fun HomeScreen() {
             Spacer(Modifier.height(16.dp))
         }
 
-        // Qoşulma (pairing)
+        // Pairing (connect to parent)
         ConnectionCard(
             bound = bound,
             onBound = {

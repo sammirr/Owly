@@ -11,9 +11,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Valideyn tətbiqinin öz-özünü GitHub Release-dən yeniləməsi.
- * Tək "latest" release var; versiya release adından (Owly v1.0.N) oxunur,
- * APK isə "owly-parent.apk" asset-indən.
+ * Self-update from the GitHub release.
+ * There is a single "latest" release; the version is read from the release
+ * name (Owly v1.0.N) and the APK from the "owly-parent.apk" asset.
  */
 object Updater {
     private const val LATEST = "https://api.github.com/repos/sammirr/Owly/releases/latest"

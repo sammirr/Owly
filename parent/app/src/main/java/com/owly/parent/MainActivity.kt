@@ -57,7 +57,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// Palitra (premium dizayn)
+// Palette (premium design)
 val Accent = Color(0xFF2DD4BF)
 val Accent2 = Color(0xFF22D3EE)
 val Amber = Color(0xFFFBBF24)
@@ -70,7 +70,7 @@ val Mut = Color(0xFF8EA2BD)
 val GreenC = Color(0xFF34D399)
 val RedC = Color(0xFFF87171)
 
-const val DAILY_LIMIT_MS = 12_600_000L // 3 saat 30 dəq — ring üçün
+const val DAILY_LIMIT_MS = 12_600_000L // 3h 30m — for the ring
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

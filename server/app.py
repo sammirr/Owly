@@ -1,10 +1,15 @@
 """
-Owly backend — valideyn nəzarəti üçün əlaqə qatı.
-Açıq, qoruyucu nəzarət: hesab + pairing kodu + məlumat sinxronizasiyası + canlı əmr kanalı.
-Gizli kamera/mikrofon yoxdur.
+Owly backend — connection layer for the parental-control app.
 
-Python 3 + FastAPI + SQLite (xarici DB lazım deyil).
-keyubu VPS-də systemd servis kimi işləyir (port2port relay-dən ayrı portda).
+Transparent, protective monitoring: account + pairing code + data sync
++ live command channel (WebSocket). No hidden camera/mic.
+
+Python 3 + FastAPI + SQLite (no external DB required).
+Runs as a systemd service on the VPS, on its own port (separate from
+the port2port relay).
+
+Note: user-facing error messages are returned in Azerbaijani on purpose,
+because the parent app displays them directly to the user.
 """
 
 import hashlib
@@ -20,7 +25,7 @@ from fastapi import FastAPI, HTTPException, Header, WebSocket, WebSocketDisconne
 from pydantic import BaseModel
 
 DB_PATH = os.environ.get("OWLY_DB", "/opt/owly/owly.db")
-PAIR_TTL = 10 * 60  # pairing kodu 10 dəqiqə etibarlıdır
+PAIR_TTL = 10 * 60  # a pairing code is valid for 10 minutes
 
 app = FastAPI(title="Owly backend")
 
@@ -82,7 +87,7 @@ def init_db():
         c.commit()
 
 
-# --------------------------- köməkçilər ---------------------------
+# --------------------------- helpers ---------------------------
 
 def hash_pw(password: str, salt: str) -> str:
     return hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 120_000).hex()
@@ -108,7 +113,7 @@ def child_by_devtoken(token: Optional[str]) -> sqlite3.Row:
     return row
 
 
-# --------------------------- modellər ---------------------------
+# --------------------------- models ---------------------------
 
 class ParentAuth(BaseModel):
     username: str
@@ -139,7 +144,7 @@ class CommandReq(BaseModel):
     payload: dict = {}
 
 
-# --------------------------- valideyn ---------------------------
+# --------------------------- parent ---------------------------
 
 @app.post("/parent/register")
 def parent_register(body: ParentAuth):
@@ -230,12 +235,12 @@ async def parent_command(child_id: int, body: CommandReq, authorization: str = H
         )
         c.commit()
         cmd_id = cur.lastrowid
-    # Canlı bağlantı varsa dərhal göndər
+    # If a live connection exists, push immediately
     await push_command(child_id, {"id": cmd_id, "type": body.type, "payload": body.payload})
     return {"id": cmd_id, "status": "queued"}
 
 
-# --------------------------- uşaq (child) ---------------------------
+# --------------------------- child ---------------------------
 
 @app.post("/child/bind")
 def child_bind(body: BindReq):
@@ -294,7 +299,8 @@ def child_apps(body: AppsReq):
 
 @app.get("/child/commands")
 def child_commands(device_token: str):
-    """REST ehtiyat yolu: WebSocket qoşulu deyilsə, uşaq tətbiqi gözləyən əmrləri buradan çəkir."""
+    """REST fallback: when the WebSocket is not connected, the child app
+    pulls pending commands from here."""
     child = child_by_devtoken(device_token)
     with closing(db()) as c:
         rows = c.execute(
@@ -307,9 +313,9 @@ def child_commands(device_token: str):
     return {"commands": [{"id": r["id"], "type": r["type"], "payload": json.loads(r["payload"])} for r in rows]}
 
 
-# --------------------------- canlı kanal (WebSocket) ---------------------------
+# --------------------------- live channel (WebSocket) ---------------------------
 
-# child_id -> açıq WebSocket
+# child_id -> open WebSocket
 live: dict[int, WebSocket] = {}
 
 
@@ -335,7 +341,7 @@ async def child_ws(ws: WebSocket, token: str):
     await ws.accept()
     live[child["id"]] = ws
     try:
-        # Qoşulanda gözləyən əmrləri göndər
+        # On connect, flush pending commands
         with closing(db()) as c:
             rows = c.execute(
                 "SELECT id,type,payload FROM commands WHERE child_id=? AND status='pending'",
@@ -344,7 +350,7 @@ async def child_ws(ws: WebSocket, token: str):
         for r in rows:
             await ws.send_text(json.dumps({"id": r["id"], "type": r["type"], "payload": json.loads(r["payload"])}))
         while True:
-            # Uşaq tətbiqi nəticə/heartbeat göndərə bilər
+            # The child app may send results / heartbeats
             msg = await ws.receive_text()
             try:
                 data = json.loads(msg)

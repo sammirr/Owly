@@ -2,22 +2,22 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Tətbiq istifadə statistikası üçün xüsusi icazə (istifadəçi Ayarlardan verir) -->
+    <!-- Special permission for app usage stats (user grants it from Settings) -->
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
-    <!-- Digər tətbiqlərin adlarını oxumaq üçün (Android 11+) -->
+    <!-- To read other apps' names (Android 11+) -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
-    <!-- Yeniləməni GitHub-dan yoxlamaq/endirmək üçün -->
+    <!-- To check/download the update from GitHub -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Yeni APK-nı quraşdırmaq üçün (Android 8+) -->
+    <!-- To install the new APK (Android 8+) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- Məkan izləməsi üçün -->
+    <!-- For location tracking -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 

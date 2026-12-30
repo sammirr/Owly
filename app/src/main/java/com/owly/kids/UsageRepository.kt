@@ -6,8 +6,8 @@ import android.content.pm.PackageManager
 import java.util.Calendar
 
 /**
- * Tətbiq istifadə məlumatını Android-in rəsmi UsageStatsManager API-si ilə toplayır.
- * Heç bir gizli iş yoxdur — yalnız sistemin verdiyi statistika oxunur.
+ * Collects app-usage data via Android's official UsageStatsManager API.
+ * Nothing hidden — only the stats the system exposes are read.
  */
 data class AppUsage(
     val packageName: String,
@@ -17,7 +17,7 @@ data class AppUsage(
 
 object UsageRepository {
 
-    /** İstifadəçi "Usage access" icazəsini verib-vermədiyini yoxlayır. */
+    /** Whether the user has granted the special "Usage access" permission. */
     fun hasUsageAccess(context: Context): Boolean {
         return try {
             val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
@@ -33,7 +33,7 @@ object UsageRepository {
         }
     }
 
-    /** Bu günün tətbiq üzrə istifadəsini qaytarır (çox istifadədən aza doğru sıralanmış). */
+    /** Returns today's per-app usage, sorted from most to least used. */
     fun todayUsage(context: Context): List<AppUsage> {
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val pm = context.packageManager
@@ -42,7 +42,7 @@ object UsageRepository {
 
         val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end) ?: emptyList()
 
-        // Eyni paket bir neçə dəfə gələ bilər — cəmləyirik.
+        // The same package can appear multiple times — aggregate it.
         val totals = HashMap<String, Long>()
         for (s in stats) {
             if (s.totalTimeInForeground > 0) {
@@ -52,7 +52,7 @@ object UsageRepository {
 
         val result = ArrayList<AppUsage>()
         for ((pkg, millis) in totals) {
-            if (millis < 1000) continue // 1 saniyədən az olanları atırıq
+            if (millis < 1000) continue // skip anything under 1 second
             result.add(AppUsage(pkg, appLabel(pm, pkg), millis))
         }
         result.sortByDescending { it.foregroundMillis }
