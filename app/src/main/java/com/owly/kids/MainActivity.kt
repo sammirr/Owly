@@ -149,6 +149,43 @@ fun HomeScreen() {
                 }
             }
         }
+        Spacer(Modifier.height(16.dp))
+        SettingsCard()
+    }
+}
+
+@Composable
+fun SettingsCard() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<String?>(null) }
+
+    fun checkUpdate() {
+        status = "Yoxlanılır..."
+        scope.launch {
+            val rel = withContext(Dispatchers.IO) { Updater.fetchLatest() }
+            if (rel != null && Updater.isNewer(rel)) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !Updater.canInstall(context)) {
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)))
+                    status = "Naməlum mənbə icazəsini ver, sonra yenidən yoxla"
+                    return@launch
+                }
+                status = "Yeni versiya (${rel.name}) endirilir..."
+                val f = withContext(Dispatchers.IO) { Updater.downloadApk(context, rel.apkUrl) }
+                if (f != null) { status = "Quraşdırılır..."; Updater.installApk(context, f) } else status = "Endirmə alınmadı"
+            } else status = "Ən son versiyadasınız ✓"
+        }
+    }
+
+    Card(colors = CardDefaults.cardColors(containerColor = OwlySurface)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Text("Ayarlar", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(4.dp))
+            Text("Owly C v${BuildConfig.VERSION_NAME}", color = OwlyMut, fontSize = 13.sp)
+            status?.let { Spacer(Modifier.height(6.dp)); Text(it, color = OwlyAmber, fontSize = 13.sp) }
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = { checkUpdate() }, modifier = Modifier.fillMaxWidth()) { Text("Yeniləmələri yoxla") }
+        }
     }
 }
 

@@ -571,9 +571,44 @@ fun SoonPane() {
 /* ---------------- Settings ---------------- */
 @Composable
 fun SettingsScreen(onLogout: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var updStatus by remember { mutableStateOf<String?>(null) }
+
+    fun checkUpdate() {
+        updStatus = "Yoxlanılır..."
+        scope.launch {
+            val rel = withContext(Dispatchers.IO) { Updater.fetchLatest() }
+            if (rel != null && Updater.isNewer(rel)) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !Updater.canInstall(ctx)) {
+                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName)))
+                    updStatus = "Naməlum mənbə icazəsini ver, sonra yenidən yoxla"
+                    return@launch
+                }
+                updStatus = "Yeni versiya (${rel.name}) endirilir..."
+                val f = withContext(Dispatchers.IO) { Updater.downloadApk(ctx, rel.apkUrl) }
+                if (f != null) { updStatus = "Quraşdırılır..."; Updater.installApk(ctx, f) } else updStatus = "Endirmə alınmadı"
+            } else updStatus = "Ən son versiyadasınız ✓"
+        }
+    }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Text("Ayarlar", color = Txt, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(14.dp))
+        SectionLabel("Yeniləmə")
+        Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
+            Row(Modifier.fillMaxWidth().clickable { checkUpdate() }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(Card2), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Refresh, "Yenilə", tint = Accent, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(13.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Yeniləmələri yoxla", color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(updStatus ?: "Owly P v${BuildConfig.VERSION_NAME}", color = Mut, fontSize = 11.sp)
+                }
+                Icon(Icons.Rounded.ChevronRight, null, tint = Mut, modifier = Modifier.size(20.dp))
+            }
+        }
         SectionLabel("Uşaq")
         SettingsGroup(
             listOf(
