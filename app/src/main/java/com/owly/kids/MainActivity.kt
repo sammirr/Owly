@@ -75,13 +75,14 @@ fun HomeScreen() {
     val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (ChildApi.isBound(context)) scheduleSync(context)
     }
-    val allPerms = arrayOf(
-        Manifest.permission.ACCESS_FINE_LOCATION,
-        Manifest.permission.ACCESS_COARSE_LOCATION,
-        Manifest.permission.READ_CALL_LOG,
-        Manifest.permission.READ_SMS,
-        Manifest.permission.READ_CONTACTS
-    )
+    val allPerms = buildList {
+        add(Manifest.permission.ACCESS_FINE_LOCATION)
+        add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        add(Manifest.permission.READ_CALL_LOG)
+        add(Manifest.permission.READ_SMS)
+        add(Manifest.permission.READ_CONTACTS)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+    }.toTypedArray()
 
     LaunchedEffect(refresh) {
         hasAccess = UsageRepository.hasUsageAccess(context)
@@ -90,7 +91,7 @@ fun HomeScreen() {
     LaunchedEffect(Unit) {
         val latest = withContext(Dispatchers.IO) { Updater.fetchLatest() }
         if (latest != null && Updater.isNewer(latest)) update = latest
-        if (ChildApi.isBound(context)) scheduleSync(context)
+        if (ChildApi.isBound(context)) { scheduleSync(context); OwlySyncService.start(context) }
     }
 
     Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState())) {
@@ -121,6 +122,7 @@ fun HomeScreen() {
                 bound = true
                 perms.launch(allPerms)
                 scheduleSync(context)
+                OwlySyncService.start(context)
             },
             onUnbind = { ChildApi.unbind(context); bound = false }
         )
