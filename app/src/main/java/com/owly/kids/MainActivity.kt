@@ -206,6 +206,13 @@ fun ProtectionCard(onPerms: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Button(onClick = onPerms, modifier = Modifier.fillMaxWidth()) { Text("İcazələri ver (zəng, mesaj, məkan)") }
             Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = {
+                // MIUI/Redmi fallback: open the app's own permission settings
+                val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + context.packageName))
+                context.startActivity(i)
+            }, modifier = Modifier.fillMaxWidth()) { Text("Dialoq açılmırsa: Tətbiq ayarlarından ver") }
+            Spacer(Modifier.height(8.dp))
             Button(onClick = {
                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }, modifier = Modifier.fillMaxWidth()) { Text("Bloklama icazəsini aç (Accessibility)") }
