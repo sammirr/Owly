@@ -25,7 +25,6 @@ from fastapi import FastAPI, HTTPException, Header, WebSocket, WebSocketDisconne
 from pydantic import BaseModel
 
 DB_PATH = os.environ.get("OWLY_DB", "/opt/owly/owly.db")
-PAIR_TTL = 10 * 60  # a pairing code is valid for 10 minutes
 
 app = FastAPI(title="Owly backend")
 

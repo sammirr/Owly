@@ -22,12 +22,15 @@ class BlockerService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        if (running) return   // onServiceConnected can fire more than once; don't leak threads
         running = true
         thread(name = "owly-block-refresh") {
             while (running) {
                 try {
                     val set = ChildApi.fetchBlocked(this)
-                    if (set.isNotEmpty() || ChildApi.isBound(this)) {
+                    // Only persist on a successful fetch (non-null); keep the
+                    // previous list on error so blocking never clears on a blip.
+                    if (set != null) {
                         getSharedPreferences("owly", Context.MODE_PRIVATE)
                             .edit().putStringSet("blocked", set).apply()
                     }

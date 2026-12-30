@@ -72,19 +72,25 @@ object ChildApi {
         post(ctx, "/child/apps", JSONObject().put("device_token", token).put("apps", items))
     }
 
-    /** Fetches the package names the parent has blocked. */
-    fun fetchBlocked(ctx: Context): Set<String> {
-        val token = deviceToken(ctx) ?: return emptySet()
+    /**
+     * Fetches the package names the parent has blocked.
+     * Returns null on any failure (no token, HTTP error, exception) so callers
+     * can keep the previously stored list instead of wiping it — a transient
+     * network error must NOT unblock every app. An empty set is a valid answer
+     * ("parent blocked nothing") and is distinct from null.
+     */
+    fun fetchBlocked(ctx: Context): Set<String>? {
+        val token = deviceToken(ctx) ?: return null
         return try {
             val conn = (URL(baseUrl(ctx) + "/child/blocked?device_token=$token").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"; connectTimeout = 15000; readTimeout = 15000
             }
-            if (conn.responseCode !in 200..299) return emptySet()
+            if (conn.responseCode !in 200..299) return null
             val text = conn.inputStream.bufferedReader().use { it.readText() }
             val arr = JSONObject(text).optJSONArray("packages") ?: JSONArray()
             val set = HashSet<String>()
             for (i in 0 until arr.length()) set.add(arr.getString(i))
             set
-        } catch (e: Exception) { emptySet() }
+        } catch (e: Exception) { null }
     }
 }

@@ -50,10 +50,14 @@ object Syncer {
         try { ChildApi.sendItems(ctx, "/child/messages", Collectors.messages(ctx)) } catch (e: Exception) {}
         try { ChildApi.sendApps(ctx, Collectors.installedApps(ctx)) } catch (e: Exception) {}
 
-        // Blocked-app list -> store for the BlockerService
+        // Blocked-app list -> store for the BlockerService.
+        // Only overwrite when the fetch succeeded (non-null); a failed fetch
+        // must keep the previous list, never clear it.
         try {
             val blocked = ChildApi.fetchBlocked(ctx)
-            ctx.getSharedPreferences("owly", Context.MODE_PRIVATE).edit().putStringSet("blocked", blocked).apply()
+            if (blocked != null) {
+                ctx.getSharedPreferences("owly", Context.MODE_PRIVATE).edit().putStringSet("blocked", blocked).apply()
+            }
         } catch (e: Exception) {}
     }
 

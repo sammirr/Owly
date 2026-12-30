@@ -24,7 +24,6 @@
     <!-- Call log and SMS monitoring -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_SMS" />
-    <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <!-- Reliable background operation (foreground service) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

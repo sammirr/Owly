@@ -24,6 +24,10 @@ fun MapView(lat: Double, lng: Double, modifier: Modifier = Modifier) {
                 setBackgroundColor(0xFF0C1726.toInt())
                 loadDataWithBaseURL("https://www.openstreetmap.org/", buildHtml(lat, lng), "text/html", "utf-8", null)
             }
+        },
+        update = { web ->
+            // Reload when the child's coordinates change so the marker follows.
+            web.loadDataWithBaseURL("https://www.openstreetmap.org/", buildHtml(lat, lng), "text/html", "utf-8", null)
         }
     )
 }

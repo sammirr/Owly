@@ -12,7 +12,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         val ctx = applicationContext
         if (!ChildApi.isBound(ctx)) return Result.success()
-        try { OwlySyncService.start(ctx) } catch (e: Exception) {}
+        try { OwlySyncService.start(ctx, fromBackground = true) } catch (e: Exception) {}
         try { Syncer.run(ctx) } catch (e: Exception) {}
         return Result.success()
     }

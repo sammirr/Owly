@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -179,6 +180,7 @@ fun MainShell(onLogout: () -> Unit) {
         route == "settings" -> 3
         route == "detail" && detailTab == "loc" -> 1
         route == "detail" && detailTab == "time" -> 2
+        route == "detail" -> -1   // apps/calls/msg/live: highlight nothing, not Home
         else -> 0
     }
 
@@ -200,14 +202,16 @@ fun MainShell(onLogout: () -> Unit) {
                     onOpenChild = { openDetail(it, "loc") },
                     onRename = { child, newName ->
                         scope.launch {
-                            withContext(Dispatchers.IO) { try { Api.renameChild(ctx, child.id, newName) } catch (e: Exception) {} }
+                            val ok = withContext(Dispatchers.IO) { try { Api.renameChild(ctx, child.id, newName); true } catch (e: Exception) { false } }
+                            if (!ok) Toast.makeText(ctx, "Ad dəyişmədi — serverə qoşulmaq olmadı", Toast.LENGTH_SHORT).show()
                             refresh++
                         }
                     },
                     onDelete = { child ->
                         scope.launch {
-                            withContext(Dispatchers.IO) { try { Api.deleteChild(ctx, child.id) } catch (e: Exception) {} }
-                            if (current?.id == child.id) current = null
+                            val ok = withContext(Dispatchers.IO) { try { Api.deleteChild(ctx, child.id); true } catch (e: Exception) { false } }
+                            if (ok) { if (current?.id == child.id) current = null }
+                            else Toast.makeText(ctx, "Silinmədi — serverə qoşulmaq olmadı", Toast.LENGTH_SHORT).show()
                             refresh++
                         }
                     },
@@ -311,9 +315,11 @@ fun HomeScreen(
         status?.let { Text(it, color = Mut, fontSize = 13.sp) }
 
         children.forEach { c ->
-            HeroCard(c, totals[c.id] ?: 0L, onClick = { onOpenChild(c) },
-                onRename = { nn -> onRename(c, nn) }, onDelete = { onDelete(c) })
-            Spacer(Modifier.height(12.dp))
+            key(c.id) {
+                HeroCard(c, totals[c.id] ?: 0L, onClick = { onOpenChild(c) },
+                    onRename = { nn -> onRename(c, nn) }, onDelete = { onDelete(c) })
+                Spacer(Modifier.height(12.dp))
+            }
         }
     }
 }
@@ -491,7 +497,9 @@ fun LocPane(c: Api.Child) {
         Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 Text("${"%.5f".format(c.lat)}, ${"%.5f".format(c.lng)}", color = Txt, fontWeight = FontWeight.Medium)
-                Text("son yenilənmə bir az əvvəl", color = Mut, fontSize = 12.sp)
+                // locTs comes from the child in SECONDS; tfmt expects millis.
+                val locLabel = c.locTs?.takeIf { it > 0 }?.let { "son yenilənmə: ${tfmt(it * 1000)}" } ?: "son yenilənmə bir az əvvəl"
+                Text(locLabel, color = Mut, fontSize = 12.sp)
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = {
                     val uri = Uri.parse("geo:${c.lat},${c.lng}?q=${c.lat},${c.lng}(${c.name})")
@@ -555,9 +563,16 @@ fun AppsPane(c: Api.Child) {
                         Text(if (isBlocked) "bloklu" else "açıq", color = if (isBlocked) RedC else Mut, fontSize = 12.sp)
                     }
                     Switch(checked = isBlocked, onCheckedChange = { checked ->
+                        val prev = blocked
                         val nb = blocked.toMutableSet().apply { if (checked) add(app.pkg) else remove(app.pkg) }
                         blocked = nb
-                        scope.launch { withContext(Dispatchers.IO) { try { Api.setBlocked(ctx, c.id, nb) } catch (e: Exception) {} } }
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { try { Api.setBlocked(ctx, c.id, nb); true } catch (e: Exception) { false } }
+                            if (!ok) {
+                                blocked = prev   // revert the toggle so the UI reflects reality
+                                Toast.makeText(ctx, "Yadda saxlanmadı — serverə qoşulmaq olmadı", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     })
                 }
             }

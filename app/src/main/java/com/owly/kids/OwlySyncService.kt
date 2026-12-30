@@ -32,7 +32,10 @@ class OwlySyncService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startAsForeground()
+        // Started from the background (boot / WorkManager) cannot use the
+        // while-in-use "location" FGS type on Android 12+, so it is suppressed there.
+        val fromBackground = intent?.getBooleanExtra(EXTRA_BG, false) ?: false
+        startAsForeground(fromBackground)
         if (loopJob == null) {
             loopJob = scope.launch {
                 while (isActive) {
@@ -44,7 +47,7 @@ class OwlySyncService : Service() {
         return START_STICKY
     }
 
-    private fun startAsForeground() {
+    private fun startAsForeground(fromBackground: Boolean) {
         val channelId = "owly_sync"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -62,12 +65,22 @@ class OwlySyncService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            if (Syncer.hasLocation(this)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            startForeground(1, notif, type)
-        } else {
-            startForeground(1, notif)
+        // Wrap in try/catch: a disallowed background FGS start (or location type
+        // without permission) would otherwise crash the service and crash-loop
+        // under START_STICKY.
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                // Only add the location type for a foreground start with permission.
+                if (!fromBackground && Syncer.hasLocation(this)) {
+                    type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                }
+                startForeground(1, notif, type)
+            } else {
+                startForeground(1, notif)
+            }
+        } catch (e: Exception) {
+            try { startForeground(1, notif) } catch (e2: Exception) {}
         }
     }
 
@@ -75,16 +88,18 @@ class OwlySyncService : Service() {
         loopJob?.cancel()
         scope.cancel()
         super.onDestroy()
-        // Ask the system to restart us
-        if (ChildApi.isBound(applicationContext)) {
-            try { startService(Intent(applicationContext, OwlySyncService::class.java)) } catch (e: Exception) {}
-        }
+        // START_STICKY asks the system to recreate us; no manual restart (a
+        // background startService() would throw on API 26+ anyway).
     }
 
     companion object {
-        fun start(ctx: Context) {
+        private const val EXTRA_BG = "from_background"
+
+        fun start(ctx: Context) = start(ctx, false)
+
+        fun start(ctx: Context, fromBackground: Boolean) {
             if (!ChildApi.isBound(ctx)) return
-            val i = Intent(ctx, OwlySyncService::class.java)
+            val i = Intent(ctx, OwlySyncService::class.java).putExtra(EXTRA_BG, fromBackground)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
                 else ctx.startService(i)
