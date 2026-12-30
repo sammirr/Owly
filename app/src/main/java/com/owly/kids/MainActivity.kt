@@ -12,6 +12,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -251,7 +254,33 @@ fun ProtectionCard(onPerms: () -> Unit) {
                     Uri.parse("package:" + context.packageName))
                 context.startActivity(i)
             }, modifier = Modifier.fillMaxWidth()) { Text("Dialoq açılmırsa: Tətbiq ayarlarından ver") }
-            Spacer(Modifier.height(8.dp))
+
+            Spacer(Modifier.height(10.dp))
+            // Restricted-permission note (Android 13+ blocks SMS/Call for sideloaded apps)
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF2A2012))
+                    .padding(12.dp)
+            ) {
+                Text("⚠️ SMS və zəng görünmür?", color = Color(0xFFFBBF24), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Android kənardan yüklənmiş tətbiqlərə SMS/zəng icazəsini məhdudlaşdırır. Açmaq üçün:\n" +
+                    "1. “Tətbiq ayarları”nı aç (aşağıdakı düymə)\n" +
+                    "2. Yuxarı sağdakı ⋮ menyusu → “Allow restricted settings / Məhdud ayarlara icazə ver”\n" +
+                    "3. İcazələr → SMS və Zəng qeydləri → İcazə ver",
+                    color = Color(0xFFCBB890), fontSize = 12.sp, lineHeight = 17.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = {
+                    val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + context.packageName))
+                    context.startActivity(i)
+                }, modifier = Modifier.fillMaxWidth()) { Text("Tətbiq ayarlarını aç") }
+            }
+
+            Spacer(Modifier.height(10.dp))
             Button(onClick = {
                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }, modifier = Modifier.fillMaxWidth()) { Text("Bloklama icazəsini aç (Accessibility)") }

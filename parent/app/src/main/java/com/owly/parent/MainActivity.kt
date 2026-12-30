@@ -25,6 +25,9 @@ import androidx.compose.material.icons.rounded.CallMissed
 import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
@@ -195,6 +198,19 @@ fun MainShell(onLogout: () -> Unit) {
                     },
                     onRefresh = { refresh++ },
                     onOpenChild = { openDetail(it, "loc") },
+                    onRename = { child, newName ->
+                        scope.launch {
+                            withContext(Dispatchers.IO) { try { Api.renameChild(ctx, child.id, newName) } catch (e: Exception) {} }
+                            refresh++
+                        }
+                    },
+                    onDelete = { child ->
+                        scope.launch {
+                            withContext(Dispatchers.IO) { try { Api.deleteChild(ctx, child.id) } catch (e: Exception) {} }
+                            if (current?.id == child.id) current = null
+                            refresh++
+                        }
+                    },
                     onUpdate = {
                         val rel = update ?: return@HomeScreen
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !Updater.canInstall(ctx)) {
@@ -252,7 +268,8 @@ fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
 fun HomeScreen(
     children: List<Api.Child>, totals: Map<Int, Long>, status: String?,
     pairCode: String?, update: Updater.Release?, updateStatus: String?,
-    onPair: () -> Unit, onRefresh: () -> Unit, onOpenChild: (Api.Child) -> Unit, onUpdate: () -> Unit
+    onPair: () -> Unit, onRefresh: () -> Unit, onOpenChild: (Api.Child) -> Unit,
+    onRename: (Api.Child, String) -> Unit, onDelete: (Api.Child) -> Unit, onUpdate: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -283,7 +300,7 @@ fun HomeScreen(
                 Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Owly C-yə bu kodu yaz:", color = Mut, fontSize = 13.sp)
                     Text(code, color = Amber, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                    Text("10 dəqiqə etibarlıdır", color = Mut, fontSize = 12.sp)
+                    Text("Bu kod daimidir — dəyişmir", color = Mut, fontSize = 12.sp)
                 }
             }
         }
@@ -294,15 +311,20 @@ fun HomeScreen(
         status?.let { Text(it, color = Mut, fontSize = 13.sp) }
 
         children.forEach { c ->
-            HeroCard(c, totals[c.id] ?: 0L) { onOpenChild(c) }
+            HeroCard(c, totals[c.id] ?: 0L, onClick = { onOpenChild(c) },
+                onRename = { nn -> onRename(c, nn) }, onDelete = { onDelete(c) })
             Spacer(Modifier.height(12.dp))
         }
     }
 }
 
 @Composable
-fun HeroCard(c: Api.Child, totalMs: Long, onClick: () -> Unit) {
+fun HeroCard(c: Api.Child, totalMs: Long, onClick: () -> Unit, onRename: (String) -> Unit, onDelete: () -> Unit) {
     val online = (System.currentTimeMillis() / 1000 - c.lastSeen) < 180
+    var menuOpen by remember { mutableStateOf(false) }
+    var renameOpen by remember { mutableStateOf(false) }
+    var deleteOpen by remember { mutableStateOf(false) }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF123041)),
         shape = RoundedCornerShape(22.dp),
@@ -316,9 +338,24 @@ fun HeroCard(c: Api.Child, totalMs: Long, onClick: () -> Unit) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(c.name, color = Txt, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("telefon", color = Mut, fontSize = 12.sp)
+                    Text(if (online) "onlayn" else "oflayn", color = if (online) GreenC else Mut, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
-                Text(if (online) "● onlayn" else "○ oflayn", color = if (online) GreenC else Mut, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Rounded.MoreVert, "Menyu", tint = Mut)
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false },
+                        modifier = Modifier.background(Color(0xFF17283A))) {
+                        DropdownMenuItem(
+                            text = { Text("Adını dəyiş", color = Txt) },
+                            leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = Accent) },
+                            onClick = { menuOpen = false; renameOpen = true })
+                        DropdownMenuItem(
+                            text = { Text("Uşağı sil", color = RedC) },
+                            leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = RedC) },
+                            onClick = { menuOpen = false; deleteOpen = true })
+                    }
+                }
             }
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -336,6 +373,47 @@ fun HeroCard(c: Api.Child, totalMs: Long, onClick: () -> Unit) {
                 Chip(Modifier.weight(1f), Icons.Rounded.ChatBubbleOutline, "—", "mesaj")
             }
         }
+    }
+
+    if (renameOpen) {
+        var newName by remember { mutableStateOf(c.name) }
+        AlertDialog(
+            onDismissRequest = { renameOpen = false },
+            containerColor = Color(0xFF15212E),
+            title = { Text("Adını dəyiş", color = Txt) },
+            text = {
+                OutlinedTextField(
+                    value = newName, onValueChange = { newName = it },
+                    singleLine = true, label = { Text("Uşağın adı") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Txt, unfocusedTextColor = Txt,
+                        focusedBorderColor = Accent, unfocusedBorderColor = Mut,
+                        focusedLabelColor = Accent, unfocusedLabelColor = Mut)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { renameOpen = false; if (newName.isNotBlank()) onRename(newName.trim()) }) {
+                    Text("Yadda saxla", color = Accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { renameOpen = false }) { Text("Ləğv et", color = Mut) } }
+        )
+    }
+
+    if (deleteOpen) {
+        AlertDialog(
+            onDismissRequest = { deleteOpen = false },
+            containerColor = Color(0xFF15212E),
+            icon = { Icon(Icons.Rounded.Delete, null, tint = RedC) },
+            title = { Text("Uşağı silmək?", color = Txt) },
+            text = { Text("\"${c.name}\" cihazı və bütün hesabatları silinəcək. Bu əməliyyat geri qaytarıla bilməz.", color = Mut) },
+            confirmButton = {
+                TextButton(onClick = { deleteOpen = false; onDelete() }) {
+                    Text("Sil", color = RedC, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleteOpen = false }) { Text("Ləğv et", color = Mut) } }
+        )
     }
 }
 

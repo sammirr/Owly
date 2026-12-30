@@ -71,6 +71,14 @@ object Api {
         return r.getString("code")
     }
 
+    fun renameChild(ctx: Context, childId: Int, name: String) {
+        request(ctx, "POST", "/parent/child/$childId/rename", JSONObject().put("name", name), auth = true)
+    }
+
+    fun deleteChild(ctx: Context, childId: Int) {
+        request(ctx, "DELETE", "/parent/child/$childId", auth = true)
+    }
+
     fun children(ctx: Context): List<Child> {
         val r = JSONObject(request(ctx, "GET", "/parent/children", auth = true))
         val arr: JSONArray = r.getJSONArray("children")

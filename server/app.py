@@ -160,6 +160,9 @@ class ListReq(BaseModel):
 class BlockedReq(BaseModel):
     packages: list
 
+class RenameReq(BaseModel):
+    name: str
+
 
 def _store_blob(child_id: int, kind: str, items: list):
     with closing(db()) as c:
@@ -205,15 +208,22 @@ def parent_login(body: ParentAuth):
 
 @app.post("/parent/pair/new")
 def pair_new(authorization: str = Header(None)):
+    """Returns the parent's permanent pairing code (one stable code per parent,
+    reusable and never expiring). Creates it on first call."""
     parent = parent_by_token(authorization)
-    code = "".join(secrets.choice("0123456789") for _ in range(6))
     with closing(db()) as c:
-        c.execute(
-            "INSERT OR REPLACE INTO pair_codes(code,parent_id,expires) VALUES(?,?,?)",
-            (code, parent["id"], int(time.time()) + PAIR_TTL),
-        )
-        c.commit()
-    return {"code": code, "expires_in": PAIR_TTL}
+        row = c.execute("SELECT code FROM pair_codes WHERE parent_id=?", (parent["id"],)).fetchone()
+        if row:
+            code = row["code"]
+        else:
+            code = "".join(secrets.choice("0123456789") for _ in range(6))
+            # expires=0 means "never expires"
+            c.execute(
+                "INSERT INTO pair_codes(code,parent_id,expires) VALUES(?,?,?)",
+                (code, parent["id"], 0),
+            )
+            c.commit()
+    return {"code": code, "expires_in": 0}
 
 
 @app.get("/parent/children")
@@ -235,6 +245,30 @@ def _owned_child(parent_id: int, child_id: int) -> sqlite3.Row:
     if not row:
         raise HTTPException(404, "uşaq tapılmadı")
     return row
+
+
+@app.post("/parent/child/{child_id}/rename")
+def parent_rename(child_id: int, body: RenameReq, authorization: str = Header(None)):
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    name = body.name.strip() or "Uşaq"
+    with closing(db()) as c:
+        c.execute("UPDATE children SET name=? WHERE id=?", (name, child_id))
+        c.commit()
+    return {"ok": True, "name": name}
+
+
+@app.delete("/parent/child/{child_id}")
+def parent_delete_child(child_id: int, authorization: str = Header(None)):
+    """Removes a child device and all of its stored data."""
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    with closing(db()) as c:
+        for t in ("usage", "apps", "blobs", "blocked", "commands"):
+            c.execute(f"DELETE FROM {t} WHERE child_id=?", (child_id,))
+        c.execute("DELETE FROM children WHERE id=?", (child_id,))
+        c.commit()
+    return {"ok": True}
 
 
 @app.get("/parent/child/{child_id}/usage")
@@ -280,14 +314,15 @@ def child_bind(body: BindReq):
     now = int(time.time())
     with closing(db()) as c:
         row = c.execute("SELECT * FROM pair_codes WHERE code=?", (body.code,)).fetchone()
-        if not row or row["expires"] < now:
-            raise HTTPException(400, "kod yanlışdır və ya vaxtı keçib")
+        # expires==0 means permanent; a positive value in the past means expired
+        if not row or (row["expires"] != 0 and row["expires"] < now):
+            raise HTTPException(400, "kod yanlışdır")
         device_token = secrets.token_hex(24)
         cur = c.execute(
             "INSERT INTO children(parent_id,name,device_token,last_seen) VALUES(?,?,?,?)",
             (row["parent_id"], body.device_name, device_token, now),
         )
-        c.execute("DELETE FROM pair_codes WHERE code=?", (body.code,))
+        # The code is permanent and reusable, so it is NOT deleted after binding.
         c.commit()
         child_id = cur.lastrowid
     return {"child_id": child_id, "device_token": device_token}
