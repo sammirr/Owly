@@ -89,14 +89,24 @@ object Api {
         return out
     }
 
-    /** Bu uşağın son günlərinin ümumi ekran vaxtı (ms), ən son gün üstdə. */
-    fun usage(ctx: Context, childId: Int): List<Pair<String, Long>> {
+    data class AppTime(val label: String, val ms: Long)
+    data class DayUsage(val date: String, val totalMs: Long, val apps: List<AppTime>)
+
+    /** Son günlərin ekran vaxtı + tətbiq üzrə, ən son gün üstdə. */
+    fun usageDetailed(ctx: Context, childId: Int): List<DayUsage> {
         val r = JSONObject(request(ctx, "GET", "/parent/child/$childId/usage", auth = true))
         val arr = r.getJSONArray("usage")
-        val out = ArrayList<Pair<String, Long>>()
+        val out = ArrayList<DayUsage>()
         for (i in 0 until arr.length()) {
             val u = arr.getJSONObject(i)
-            out.add(u.getString("date") to u.optLong("total_ms", 0))
+            val appsArr = u.optJSONArray("apps") ?: JSONArray()
+            val apps = ArrayList<AppTime>()
+            for (j in 0 until appsArr.length()) {
+                val a = appsArr.getJSONObject(j)
+                apps.add(AppTime(a.optString("label", a.optString("pkg", "?")), a.optLong("ms", 0)))
+            }
+            apps.sortByDescending { it.ms }
+            out.add(DayUsage(u.getString("date"), u.optLong("total_ms", 0), apps))
         }
         return out
     }
