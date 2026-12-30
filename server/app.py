@@ -1,0 +1,369 @@
+"""
+Owly backend — valideyn nəzarəti üçün əlaqə qatı.
+Açıq, qoruyucu nəzarət: hesab + pairing kodu + məlumat sinxronizasiyası + canlı əmr kanalı.
+Gizli kamera/mikrofon yoxdur.
+
+Python 3 + FastAPI + SQLite (xarici DB lazım deyil).
+keyubu VPS-də systemd servis kimi işləyir (port2port relay-dən ayrı portda).
+"""
+
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import time
+from contextlib import closing
+from typing import Optional
+
+from fastapi import FastAPI, HTTPException, Header, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel
+
+DB_PATH = os.environ.get("OWLY_DB", "/opt/owly/owly.db")
+PAIR_TTL = 10 * 60  # pairing kodu 10 dəqiqə etibarlıdır
+
+app = FastAPI(title="Owly backend")
+
+
+# ----------------------------- DB -----------------------------
+
+def db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    return conn
+
+
+def init_db():
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    with closing(db()) as c:
+        c.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS parents(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                salt TEXT NOT NULL,
+                pass_hash TEXT NOT NULL,
+                token TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS pair_codes(
+                code TEXT PRIMARY KEY,
+                parent_id INTEGER NOT NULL,
+                expires INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS children(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                parent_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                device_token TEXT NOT NULL,
+                last_seen INTEGER DEFAULT 0,
+                last_lat REAL, last_lng REAL, last_loc_ts INTEGER
+            );
+            CREATE TABLE IF NOT EXISTS usage(
+                child_id INTEGER NOT NULL,
+                date TEXT NOT NULL,
+                data TEXT NOT NULL,
+                PRIMARY KEY(child_id, date)
+            );
+            CREATE TABLE IF NOT EXISTS apps(
+                child_id INTEGER PRIMARY KEY,
+                data TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS commands(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                child_id INTEGER NOT NULL,
+                type TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                status TEXT DEFAULT 'pending',
+                created INTEGER NOT NULL
+            );
+            """
+        )
+        c.commit()
+
+
+# --------------------------- köməkçilər ---------------------------
+
+def hash_pw(password: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 120_000).hex()
+
+
+def parent_by_token(token: Optional[str]) -> sqlite3.Row:
+    if not token:
+        raise HTTPException(401, "token yoxdur")
+    with closing(db()) as c:
+        row = c.execute("SELECT * FROM parents WHERE token=?", (token,)).fetchone()
+    if not row:
+        raise HTTPException(401, "token yanlışdır")
+    return row
+
+
+def child_by_devtoken(token: Optional[str]) -> sqlite3.Row:
+    if not token:
+        raise HTTPException(401, "device token yoxdur")
+    with closing(db()) as c:
+        row = c.execute("SELECT * FROM children WHERE device_token=?", (token,)).fetchone()
+    if not row:
+        raise HTTPException(401, "device token yanlışdır")
+    return row
+
+
+# --------------------------- modellər ---------------------------
+
+class ParentAuth(BaseModel):
+    username: str
+    password: str
+
+class BindReq(BaseModel):
+    code: str
+    device_name: str = "Uşağın telefonu"
+
+class UsageReq(BaseModel):
+    device_token: str
+    date: str
+    total_ms: int
+    apps: list
+
+class LocationReq(BaseModel):
+    device_token: str
+    lat: float
+    lng: float
+    ts: int
+
+class AppsReq(BaseModel):
+    device_token: str
+    apps: list
+
+class CommandReq(BaseModel):
+    type: str
+    payload: dict = {}
+
+
+# --------------------------- valideyn ---------------------------
+
+@app.post("/parent/register")
+def parent_register(body: ParentAuth):
+    salt = secrets.token_hex(8)
+    token = secrets.token_hex(24)
+    with closing(db()) as c:
+        if c.execute("SELECT 1 FROM parents WHERE username=?", (body.username,)).fetchone():
+            raise HTTPException(409, "bu istifadəçi adı artıq var")
+        c.execute(
+            "INSERT INTO parents(username,salt,pass_hash,token) VALUES(?,?,?,?)",
+            (body.username, salt, hash_pw(body.password, salt), token),
+        )
+        c.commit()
+    return {"token": token}
+
+
+@app.post("/parent/login")
+def parent_login(body: ParentAuth):
+    with closing(db()) as c:
+        row = c.execute("SELECT * FROM parents WHERE username=?", (body.username,)).fetchone()
+    if not row or row["pass_hash"] != hash_pw(body.password, row["salt"]):
+        raise HTTPException(401, "istifadəçi adı və ya şifrə yanlışdır")
+    return {"token": row["token"]}
+
+
+@app.post("/parent/pair/new")
+def pair_new(authorization: str = Header(None)):
+    parent = parent_by_token(authorization)
+    code = "".join(secrets.choice("0123456789") for _ in range(6))
+    with closing(db()) as c:
+        c.execute(
+            "INSERT OR REPLACE INTO pair_codes(code,parent_id,expires) VALUES(?,?,?)",
+            (code, parent["id"], int(time.time()) + PAIR_TTL),
+        )
+        c.commit()
+    return {"code": code, "expires_in": PAIR_TTL}
+
+
+@app.get("/parent/children")
+def parent_children(authorization: str = Header(None)):
+    parent = parent_by_token(authorization)
+    with closing(db()) as c:
+        rows = c.execute(
+            "SELECT id,name,last_seen,last_lat,last_lng,last_loc_ts FROM children WHERE parent_id=?",
+            (parent["id"],),
+        ).fetchall()
+    return {"children": [dict(r) for r in rows]}
+
+
+def _owned_child(parent_id: int, child_id: int) -> sqlite3.Row:
+    with closing(db()) as c:
+        row = c.execute(
+            "SELECT * FROM children WHERE id=? AND parent_id=?", (child_id, parent_id)
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "uşaq tapılmadı")
+    return row
+
+
+@app.get("/parent/child/{child_id}/usage")
+def parent_usage(child_id: int, authorization: str = Header(None)):
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    with closing(db()) as c:
+        rows = c.execute(
+            "SELECT date,data FROM usage WHERE child_id=? ORDER BY date DESC LIMIT 14", (child_id,)
+        ).fetchall()
+    return {"usage": [{"date": r["date"], **json.loads(r["data"])} for r in rows]}
+
+
+@app.get("/parent/child/{child_id}/apps")
+def parent_apps(child_id: int, authorization: str = Header(None)):
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    with closing(db()) as c:
+        row = c.execute("SELECT data FROM apps WHERE child_id=?", (child_id,)).fetchone()
+    return {"apps": json.loads(row["data"]) if row else []}
+
+
+@app.post("/parent/child/{child_id}/command")
+async def parent_command(child_id: int, body: CommandReq, authorization: str = Header(None)):
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    with closing(db()) as c:
+        cur = c.execute(
+            "INSERT INTO commands(child_id,type,payload,created) VALUES(?,?,?,?)",
+            (child_id, body.type, json.dumps(body.payload), int(time.time())),
+        )
+        c.commit()
+        cmd_id = cur.lastrowid
+    # Canlı bağlantı varsa dərhal göndər
+    await push_command(child_id, {"id": cmd_id, "type": body.type, "payload": body.payload})
+    return {"id": cmd_id, "status": "queued"}
+
+
+# --------------------------- uşaq (child) ---------------------------
+
+@app.post("/child/bind")
+def child_bind(body: BindReq):
+    now = int(time.time())
+    with closing(db()) as c:
+        row = c.execute("SELECT * FROM pair_codes WHERE code=?", (body.code,)).fetchone()
+        if not row or row["expires"] < now:
+            raise HTTPException(400, "kod yanlışdır və ya vaxtı keçib")
+        device_token = secrets.token_hex(24)
+        cur = c.execute(
+            "INSERT INTO children(parent_id,name,device_token,last_seen) VALUES(?,?,?,?)",
+            (row["parent_id"], body.device_name, device_token, now),
+        )
+        c.execute("DELETE FROM pair_codes WHERE code=?", (body.code,))
+        c.commit()
+        child_id = cur.lastrowid
+    return {"child_id": child_id, "device_token": device_token}
+
+
+@app.post("/child/usage")
+def child_usage(body: UsageReq):
+    child = child_by_devtoken(body.device_token)
+    with closing(db()) as c:
+        c.execute(
+            "INSERT OR REPLACE INTO usage(child_id,date,data) VALUES(?,?,?)",
+            (child["id"], body.date, json.dumps({"total_ms": body.total_ms, "apps": body.apps})),
+        )
+        c.execute("UPDATE children SET last_seen=? WHERE id=?", (int(time.time()), child["id"]))
+        c.commit()
+    return {"ok": True}
+
+
+@app.post("/child/location")
+def child_location(body: LocationReq):
+    child = child_by_devtoken(body.device_token)
+    with closing(db()) as c:
+        c.execute(
+            "UPDATE children SET last_lat=?,last_lng=?,last_loc_ts=?,last_seen=? WHERE id=?",
+            (body.lat, body.lng, body.ts, int(time.time()), child["id"]),
+        )
+        c.commit()
+    return {"ok": True}
+
+
+@app.post("/child/apps")
+def child_apps(body: AppsReq):
+    child = child_by_devtoken(body.device_token)
+    with closing(db()) as c:
+        c.execute(
+            "INSERT OR REPLACE INTO apps(child_id,data) VALUES(?,?)",
+            (child["id"], json.dumps(body.apps)),
+        )
+        c.commit()
+    return {"ok": True}
+
+
+@app.get("/child/commands")
+def child_commands(device_token: str):
+    """REST ehtiyat yolu: WebSocket qoşulu deyilsə, uşaq tətbiqi gözləyən əmrləri buradan çəkir."""
+    child = child_by_devtoken(device_token)
+    with closing(db()) as c:
+        rows = c.execute(
+            "SELECT id,type,payload FROM commands WHERE child_id=? AND status='pending'", (child["id"],)
+        ).fetchall()
+        ids = [r["id"] for r in rows]
+        if ids:
+            c.executemany("UPDATE commands SET status='sent' WHERE id=?", [(i,) for i in ids])
+            c.commit()
+    return {"commands": [{"id": r["id"], "type": r["type"], "payload": json.loads(r["payload"])} for r in rows]}
+
+
+# --------------------------- canlı kanal (WebSocket) ---------------------------
+
+# child_id -> açıq WebSocket
+live: dict[int, WebSocket] = {}
+
+
+async def push_command(child_id: int, cmd: dict):
+    ws = live.get(child_id)
+    if ws is not None:
+        try:
+            await ws.send_text(json.dumps(cmd))
+            with closing(db()) as c:
+                c.execute("UPDATE commands SET status='sent' WHERE id=?", (cmd["id"],))
+                c.commit()
+        except Exception:
+            live.pop(child_id, None)
+
+
+@app.websocket("/child/ws")
+async def child_ws(ws: WebSocket, token: str):
+    try:
+        child = child_by_devtoken(token)
+    except HTTPException:
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    live[child["id"]] = ws
+    try:
+        # Qoşulanda gözləyən əmrləri göndər
+        with closing(db()) as c:
+            rows = c.execute(
+                "SELECT id,type,payload FROM commands WHERE child_id=? AND status='pending'",
+                (child["id"],),
+            ).fetchall()
+        for r in rows:
+            await ws.send_text(json.dumps({"id": r["id"], "type": r["type"], "payload": json.loads(r["payload"])}))
+        while True:
+            # Uşaq tətbiqi nəticə/heartbeat göndərə bilər
+            msg = await ws.receive_text()
+            try:
+                data = json.loads(msg)
+                if "done" in data:
+                    with closing(db()) as c:
+                        c.execute("UPDATE commands SET status='done' WHERE id=?", (data["done"],))
+                        c.commit()
+            except Exception:
+                pass
+    except WebSocketDisconnect:
+        pass
+    finally:
+        if live.get(child["id"]) is ws:
+            live.pop(child["id"], None)
+
+
+@app.get("/health")
+def health():
+    return {"ok": True, "service": "owly-backend"}
+
+
+init_db()
