@@ -1,44 +1,81 @@
 package com.owly.parent
 
-import android.os.Build
-import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CallMade
+import androidx.compose.material.icons.rounded.CallMissed
+import androidx.compose.material.icons.rounded.CallReceived
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-val Teal = Color(0xFF14B8A6)
-val Amber = Color(0xFFF59E0B)
-val Bg = Color(0xFF0B0F12)
-val Surf = Color(0xFF12181C)
-val Mut = Color(0xFF8CA0A0)
+// Palitra (premium dizayn)
+val Accent = Color(0xFF2DD4BF)
+val Accent2 = Color(0xFF22D3EE)
+val Amber = Color(0xFFFBBF24)
+val Bg = Color(0xFF0A0F1A)
+val CardC = Color(0xFF141D2E)
+val Card2 = Color(0xFF1A2638)
+val Line = Color(0xFF23314A)
+val Txt = Color(0xFFEEF4FB)
+val Mut = Color(0xFF8EA2BD)
+val GreenC = Color(0xFF34D399)
+val RedC = Color(0xFFF87171)
+
+const val DAILY_LIMIT_MS = 12_600_000L // 3 saat 30 dəq — ring üçün
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Teal, background = Bg, surface = Surf)) {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = CardC)) {
                 Surface(Modifier.fillMaxSize(), color = Bg) { Root() }
             }
         }
@@ -49,10 +86,11 @@ class MainActivity : ComponentActivity() {
 fun Root() {
     val ctx = LocalContext.current
     var loggedIn by remember { mutableStateOf(Api.token(ctx) != null) }
-    if (loggedIn) Dashboard(onLogout = { Api.setToken(ctx, null); loggedIn = false })
+    if (loggedIn) MainShell(onLogout = { Api.setToken(ctx, null); loggedIn = false })
     else AuthScreen(onDone = { loggedIn = true })
 }
 
+/* ---------------- Auth ---------------- */
 @Composable
 fun AuthScreen(onDone: () -> Unit) {
     val ctx = LocalContext.current
@@ -76,187 +114,330 @@ fun AuthScreen(onDone: () -> Unit) {
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Spacer(Modifier.height(40.dp))
-        Text("Owly P", color = Teal, fontSize = 34.sp, fontWeight = FontWeight.Medium)
+    Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(50.dp))
+        Text("Owly P", color = Accent, fontSize = 36.sp, fontWeight = FontWeight.Bold)
         Text("Valideyn girişi", color = Mut, fontSize = 15.sp)
         Spacer(Modifier.height(30.dp))
-        OutlinedTextField(user, { user = it }, label = { Text("İstifadəçi adı") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(user, { user = it }, label = { Text("İstifadəçi adı") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(pass, { pass = it }, label = { Text("Şifrə") }, singleLine = true,
-            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(), modifier = Modifier.fillMaxWidth())
-        error?.let { Spacer(Modifier.height(10.dp)); Text(it, color = Color(0xFFEF4444), fontSize = 13.sp) }
-        Spacer(Modifier.height(20.dp))
-        Button(onClick = { go(false) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "..." else "Giriş") }
+        OutlinedTextField(pass, { pass = it }, label = { Text("Şifrə") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+        error?.let { Spacer(Modifier.height(10.dp)); Text(it, color = RedC, fontSize = 13.sp) }
+        Spacer(Modifier.height(22.dp))
+        Button(onClick = { go(false) }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text(if (busy) "..." else "Giriş", fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(10.dp))
-        OutlinedButton(onClick = { go(true) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Yeni hesab yarat") }
+        OutlinedButton(onClick = { go(true) }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("Yeni hesab yarat") }
     }
 }
 
+/* ---------------- Main shell + bottom nav ---------------- */
 @Composable
-fun Dashboard(onLogout: () -> Unit) {
+fun MainShell(onLogout: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var children by remember { mutableStateOf<List<Api.Child>>(emptyList()) }
+    var totals by remember { mutableStateOf<Map<Int, Long>>(emptyMap()) }
     var pairCode by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
-    var selected by remember { mutableStateOf<Api.Child?>(null) }
     var update by remember { mutableStateOf<Updater.Release?>(null) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
+
+    var route by remember { mutableStateOf("home") }   // home | detail | settings
+    var current by remember { mutableStateOf<Api.Child?>(null) }
+    var detailTab by remember { mutableStateOf("loc") }
 
     LaunchedEffect(refresh) {
         status = "Yüklənir..."
         val res = withContext(Dispatchers.IO) { try { Result.success(Api.children(ctx)) } catch (e: Exception) { Result.failure(e) } }
-        res.onSuccess { children = it; status = null }.onFailure { status = "Qoşulmaq alınmadı — server işləyir?" }
+        res.onSuccess { list ->
+            children = list; status = null
+            if (current == null) current = list.firstOrNull()
+            val map = HashMap<Int, Long>()
+            for (c in list) {
+                val t = withContext(Dispatchers.IO) { try { Api.usageDetailed(ctx, c.id).firstOrNull()?.totalMs ?: 0L } catch (e: Exception) { 0L } }
+                map[c.id] = t
+            }
+            totals = map
+        }.onFailure { status = "Qoşulmaq alınmadı — server işləyir?" }
     }
     LaunchedEffect(Unit) {
         val l = withContext(Dispatchers.IO) { Updater.fetchLatest() }
         if (l != null && Updater.isNewer(l)) update = l
     }
 
-    val sel = selected
-    if (sel != null) {
-        ChildDetail(sel, onBack = { selected = null })
-        return
+    fun openDetail(c: Api.Child?, tab: String) { if (c != null) { current = c; detailTab = tab; route = "detail" } }
+
+    val navSel = when {
+        route == "settings" -> 3
+        route == "detail" && detailTab == "loc" -> 1
+        route == "detail" && detailTab == "time" -> 2
+        else -> 0
     }
 
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Owly P", color = Teal, fontSize = 26.sp, fontWeight = FontWeight.Medium)
-            TextButton(onClick = onLogout) { Text("Çıxış", color = Mut) }
-        }
-        Spacer(Modifier.height(12.dp))
-
-        update?.let { rel ->
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14251F))) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Yeni versiya var", color = Teal, fontWeight = FontWeight.Medium)
-                    updateStatus?.let { Text(it, color = Amber, fontSize = 12.sp) }
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = {
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (route) {
+                "settings" -> SettingsScreen(onLogout)
+                "detail" -> current?.let { ChildDetail(it, detailTab, { detailTab = it }, onBack = { route = "home" }) }
+                else -> HomeScreen(
+                    children = children, totals = totals, status = status,
+                    pairCode = pairCode, update = update, updateStatus = updateStatus,
+                    onPair = {
+                        scope.launch {
+                            val r = withContext(Dispatchers.IO) { try { Result.success(Api.newPairCode(ctx)) } catch (e: Exception) { Result.failure(e) } }
+                            r.onSuccess { pairCode = it }.onFailure { status = "Kod alınmadı" }
+                        }
+                    },
+                    onRefresh = { refresh++ },
+                    onOpenChild = { openDetail(it, "loc") },
+                    onUpdate = {
+                        val rel = update ?: return@HomeScreen
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !Updater.canInstall(ctx)) {
-                            ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))); return@Button
+                            ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))); return@HomeScreen
                         }
                         scope.launch {
                             updateStatus = "Endirilir..."
                             val f = withContext(Dispatchers.IO) { Updater.downloadApk(ctx, rel.apkUrl) }
                             if (f != null) { updateStatus = "Quraşdırılır..."; Updater.installApk(ctx, f) } else updateStatus = "Alınmadı"
                         }
-                    }) { Text("İndi yenilə") }
-                }
+                    }
+                )
             }
-            Spacer(Modifier.height(12.dp))
+        }
+        BottomBar(navSel) { idx ->
+            when (idx) {
+                0 -> route = "home"
+                1 -> openDetail(current ?: children.firstOrNull(), "loc")
+                2 -> openDetail(current ?: children.firstOrNull(), "time")
+                3 -> route = "settings"
+            }
+        }
+    }
+}
+
+@Composable
+fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
+    val items = listOf(
+        Triple("Ana", Icons.Rounded.Home, 0),
+        Triple("Xəritə", Icons.Rounded.LocationOn, 1),
+        Triple("Hesabat", Icons.Rounded.BarChart, 2),
+        Triple("Ayarlar", Icons.Rounded.Settings, 3),
+    )
+    Row(
+        Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(22.dp))
+            .background(Color(0xFF121A28)).padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceAround
+    ) {
+        items.forEach { (label, icon, idx) ->
+            val on = selected == idx
+            Column(
+                Modifier.weight(1f).clickable { onSelect(idx) }.padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(icon, label, tint = if (on) Accent else Mut, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.height(3.dp))
+                Text(label, color = if (on) Accent else Mut, fontSize = 10.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+            }
+        }
+    }
+}
+
+/* ---------------- Home ---------------- */
+@Composable
+fun HomeScreen(
+    children: List<Api.Child>, totals: Map<Int, Long>, status: String?,
+    pairCode: String?, update: Updater.Release?, updateStatus: String?,
+    onPair: () -> Unit, onRefresh: () -> Unit, onOpenChild: (Api.Child) -> Unit, onUpdate: () -> Unit
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Salam", color = Mut, fontSize = 13.sp)
+                Text("Owly P", color = Txt, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            }
+            IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Home, "Yenilə", tint = Mut) }
         }
 
-        Button(onClick = {
-            scope.launch {
-                val r = withContext(Dispatchers.IO) { try { Result.success(Api.newPairCode(ctx)) } catch (e: Exception) { Result.failure(e) } }
-                r.onSuccess { pairCode = it }.onFailure { pairCode = null; status = "Kod alınmadı" }
+        update?.let { rel ->
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14251F)), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("Yeni versiya var — ${rel.name}", color = Accent, fontWeight = FontWeight.Medium)
+                    updateStatus?.let { Text(it, color = Amber, fontSize = 12.sp) }
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = onUpdate, shape = RoundedCornerShape(12.dp)) { Text("İndi yenilə") }
+                }
             }
-        }, modifier = Modifier.fillMaxWidth()) { Text("Uşaq əlavə et (pairing kodu)") }
+        }
 
+        Button(onClick = onPair, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) {
+            Text("Uşaq əlavə et (pairing kodu)", fontWeight = FontWeight.Bold)
+        }
         pairCode?.let { code ->
             Spacer(Modifier.height(12.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = Surf)) {
+            Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Uşağın telefonunda Owly C-yə bu kodu yaz:", color = Mut, fontSize = 13.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Text(code, color = Amber, fontSize = 40.sp, fontWeight = FontWeight.Medium)
+                    Text("Owly C-yə bu kodu yaz:", color = Mut, fontSize = 13.sp)
+                    Text(code, color = Amber, fontSize = 40.sp, fontWeight = FontWeight.Bold)
                     Text("10 dəqiqə etibarlıdır", color = Mut, fontSize = 12.sp)
                 }
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Uşaqlar", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-            TextButton(onClick = { refresh++ }) { Text("Yenilə", color = Teal) }
-        }
-        status?.let { Text(it, color = Mut, fontSize = 13.sp) }
+        Spacer(Modifier.height(18.dp))
         if (children.isEmpty() && status == null)
-            Text("Hələ uşaq əlavə olunmayıb. Yuxarıdan pairing kodu yarat.", color = Mut, fontSize = 13.sp)
+            Text("Hələ uşaq yoxdur. Yuxarıdan pairing kodu yarat.", color = Mut, fontSize = 13.sp)
+        status?.let { Text(it, color = Mut, fontSize = 13.sp) }
 
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
-            items(children) { c -> ChildCard(c) { selected = c } }
+        children.forEach { c ->
+            HeroCard(c, totals[c.id] ?: 0L) { onOpenChild(c) }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }
 
 @Composable
-fun ChildCard(c: Api.Child, onClick: () -> Unit) {
+fun HeroCard(c: Api.Child, totalMs: Long, onClick: () -> Unit) {
     val online = (System.currentTimeMillis() / 1000 - c.lastSeen) < 180
-    Card(colors = CardDefaults.cardColors(containerColor = Surf), modifier = Modifier.fillMaxWidth().clickable { onClick() }) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(c.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                Text(if (online) "● onlayn" else "○ oflayn", color = if (online) Color(0xFF22C55E) else Mut, fontSize = 13.sp)
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF123041)),
+        shape = RoundedCornerShape(22.dp),
+        modifier = Modifier.fillMaxWidth().clickable { onClick() }
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(54.dp).clip(RoundedCornerShape(17.dp)).background(Brush.linearGradient(listOf(Color(0xFF1C3A44), Accent))), contentAlignment = Alignment.Center) {
+                    Text(c.name.take(1).uppercase(), color = Color(0xFF06211D), fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(c.name, color = Txt, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("telefon", color = Mut, fontSize = 12.sp)
+                }
+                Text(if (online) "● onlayn" else "○ oflayn", color = if (online) GreenC else Mut, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(8.dp))
-            if (c.lat != null && c.lng != null)
-                Text("Son yer: ${"%.5f".format(c.lat)}, ${"%.5f".format(c.lng)}  ›", color = Mut, fontSize = 13.sp)
-            else Text("Məkan hələ gəlməyib  ›", color = Mut, fontSize = 13.sp)
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RingProgress(totalMs.toFloat() / DAILY_LIMIT_MS)
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text(fmt(totalMs), color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("bu gün · limit 3s 30d", color = Mut, fontSize = 12.sp)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Chip(Modifier.weight(1f), Icons.Rounded.LocationOn, if (c.lat != null) "Var" else "—", "yer")
+                Chip(Modifier.weight(1f), Icons.Rounded.Phone, "—", "zəng")
+                Chip(Modifier.weight(1f), Icons.Rounded.ChatBubbleOutline, "—", "mesaj")
+            }
         }
     }
 }
 
 @Composable
-fun ChildDetail(c: Api.Child, onBack: () -> Unit) {
-    val ctx = LocalContext.current
-    var days by remember { mutableStateOf<List<Api.DayUsage>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+fun Chip(modifier: Modifier, icon: ImageVector, value: String, label: String) {
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(CardC).padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, label, tint = Accent, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.height(5.dp))
+        Text(value, color = Txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = Mut, fontSize = 10.sp)
+    }
+}
 
+@Composable
+fun RingProgress(fraction: Float) {
+    val f = fraction.coerceIn(0f, 1f)
+    Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(76.dp)) {
+            val sw = 9.dp.toPx()
+            drawArc(Color(0xFF17273A), -90f, 360f, false, style = Stroke(sw, cap = StrokeCap.Round))
+            drawArc(Brush.linearGradient(listOf(Accent, Accent2)), -90f, 360f * f, false, style = Stroke(sw, cap = StrokeCap.Round))
+        }
+    }
+}
+
+/* ---------------- Child detail ---------------- */
+@Composable
+fun ChildDetail(c: Api.Child, tab: String, onTab: (String) -> Unit, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    var days by remember(c.id) { mutableStateOf<List<Api.DayUsage>>(emptyList()) }
+    var loading by remember(c.id) { mutableStateOf(true) }
     LaunchedEffect(c.id) {
         val r = withContext(Dispatchers.IO) { try { Api.usageDetailed(ctx, c.id) } catch (e: Exception) { emptyList() } }
         days = r; loading = false
     }
 
-    Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState())) {
-        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text("‹ Geri", color = Teal) }
-        Text(c.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(14.dp))
+    val tabs = listOf("loc" to "Yer", "time" to "Ekran vaxtı", "apps" to "Tətbiqlər", "calls" to "Zənglər", "msg" to "Mesajlar", "live" to "Canlı")
 
-        // Məkan
-        Card(colors = CardDefaults.cardColors(containerColor = Surf)) {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                Text("Məkan", color = Teal, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(6.dp))
-                if (c.lat != null && c.lng != null) {
-                    Text("${"%.5f".format(c.lat)}, ${"%.5f".format(c.lng)}", color = Color.White, fontSize = 15.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = {
-                        val uri = Uri.parse("geo:${c.lat},${c.lng}?q=${c.lat},${c.lng}(${c.name})")
-                        val i = Intent(Intent.ACTION_VIEW, uri)
-                        try { ctx.startActivity(i) } catch (e: Exception) {
-                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://maps.google.com/?q=${c.lat},${c.lng}")))
-                        }
-                    }) { Text("Xəritədə aç") }
-                } else Text("Hələ məkan gəlməyib", color = Mut, fontSize = 13.sp)
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text("‹ Uşaqlar", color = Accent) }
+        Text(c.name, color = Txt, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            tabs.forEach { (id, label) ->
+                val sel = tab == id
+                Box(
+                    Modifier.clip(RoundedCornerShape(999.dp))
+                        .then(if (sel) Modifier.background(Brush.linearGradient(listOf(Accent, Accent2))) else Modifier.background(CardC))
+                        .clickable { onTab(id) }.padding(horizontal = 14.dp, vertical = 8.dp)
+                ) { Text(label, color = if (sel) Color(0xFF06211D) else Mut, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
             }
         }
         Spacer(Modifier.height(14.dp))
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            when (tab) {
+                "loc" -> LocPane(c)
+                "time" -> TimePane(days.firstOrNull(), loading)
+                else -> SoonPane()
+            }
+        }
+    }
+}
 
-        // Ekran vaxtı
-        Card(colors = CardDefaults.cardColors(containerColor = Surf)) {
+@Composable
+fun LocPane(c: Api.Child) {
+    val ctx = LocalContext.current
+    if (c.lat != null && c.lng != null) {
+        Box(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(20.dp))) {
+            MapView(c.lat, c.lng, Modifier.fillMaxSize())
+        }
+        Spacer(Modifier.height(12.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                Text("Ekran vaxtı (bu gün)", color = Teal, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(6.dp))
-                val today = days.firstOrNull()
-                when {
-                    loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
-                    today == null -> Text("Hələ hesabat gəlməyib. Uşaq telefonunda \"Usage access\" icazəsi verilməlidir.", color = Mut, fontSize = 13.sp)
-                    else -> {
-                        Text(fmt(today.totalMs), color = Teal, fontSize = 24.sp, fontWeight = FontWeight.Medium)
-                        Spacer(Modifier.height(10.dp))
-                        today.apps.take(12).forEach { a ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(a.label, color = Color.White, fontSize = 14.sp)
-                                Text(fmt(a.ms), color = Mut, fontSize = 14.sp)
-                            }
-                        }
+                Text("${"%.5f".format(c.lat)}, ${"%.5f".format(c.lng)}", color = Txt, fontWeight = FontWeight.Medium)
+                Text("son yenilənmə bir az əvvəl", color = Mut, fontSize = 12.sp)
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = {
+                    val uri = Uri.parse("geo:${c.lat},${c.lng}?q=${c.lat},${c.lng}(${c.name})")
+                    try { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                    catch (e: Exception) { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://maps.google.com/?q=${c.lat},${c.lng}"))) }
+                }, shape = RoundedCornerShape(12.dp)) { Text("Naviqasiyada aç") }
+            }
+        }
+    } else Text("Hələ məkan gəlməyib", color = Mut, fontSize = 13.sp)
+}
+
+@Composable
+fun TimePane(today: Api.DayUsage?, loading: Boolean) {
+    when {
+        loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
+        today == null -> Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp)) {
+            Text("Hələ hesabat gəlməyib. Uşaq telefonunda \"Usage access\" icazəsi verilməlidir.", color = Mut, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+        }
+        else -> {
+            Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Bu gün ümumi", color = Mut, fontSize = 13.sp)
+                    Text(fmt(today.totalMs), color = Accent, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            today.apps.take(14).forEach { a ->
+                Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(a.label, color = Txt, fontSize = 14.sp)
+                        Text(fmt(a.ms), color = Mut, fontSize = 14.sp)
                     }
                 }
             }
@@ -264,7 +445,76 @@ fun ChildDetail(c: Api.Child, onBack: () -> Unit) {
     }
 }
 
+@Composable
+fun SoonPane() {
+    Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Rounded.Bolt, null, tint = Accent, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.height(8.dp))
+            Text("Bu funksiya növbəti mərhələdə", color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text("zəng/mesaj siyahısı, tətbiq bloklama və canlı ekran tezliklə", color = Mut, fontSize = 12.sp)
+        }
+    }
+}
+
+/* ---------------- Settings ---------------- */
+@Composable
+fun SettingsScreen(onLogout: () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+        Text("Ayarlar", color = Txt, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(14.dp))
+        SectionLabel("Uşaq")
+        SettingsGroup(
+            listOf(
+                Triple(Icons.Rounded.Person, "Uşaqları idarə et", "əlavə et, ad, ayır"),
+                Triple(Icons.Rounded.Security, "Təhlükəsiz zonalar", "ev · məktəb"),
+                Triple(Icons.Rounded.Schedule, "Vaxt cədvəli", "məktəb, yuxu rejimi"),
+            )
+        )
+        SectionLabel("Tətbiq")
+        SettingsGroup(
+            listOf(
+                Triple(Icons.Rounded.Notifications, "Bildirişlər", ""),
+                Triple(Icons.Rounded.Language, "Server ünvanı", "owly.nxy.io"),
+                Triple(Icons.Rounded.Palette, "Dil və tema", "Azərbaycan · tünd"),
+                Triple(Icons.Rounded.Info, "Haqqında", "Owly P v${BuildConfig.VERSION_NAME}"),
+            )
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) {
+            Text("Çıxış", color = RedC, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+fun SectionLabel(t: String) {
+    Text(t.uppercase(), color = Mut, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp))
+}
+
+@Composable
+fun SettingsGroup(items: List<Triple<ImageVector, String, String>>) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
+        Column {
+            items.forEachIndexed { i, (icon, title, sub) ->
+                Row(Modifier.fillMaxWidth().clickable { }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(Card2), contentAlignment = Alignment.Center) {
+                        Icon(icon, title, tint = Accent, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(13.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(title, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        if (sub.isNotEmpty()) Text(sub, color = Mut, fontSize = 11.sp)
+                    }
+                    Icon(Icons.Rounded.ChevronRight, null, tint = Mut, modifier = Modifier.size(20.dp))
+                }
+                if (i < items.size - 1) HorizontalDivider(color = Line)
+            }
+        }
+    }
+}
+
 fun fmt(ms: Long): String {
     val m = ms / 60000; val h = m / 60; val mm = m % 60
-    return when { m < 1 -> "1 dəqiqədən az"; h > 0 -> "$h saat $mm dəq"; else -> "$mm dəq" }
+    return when { m < 1 -> "0 dəq"; h > 0 -> "$h saat $mm dəq"; else -> "$mm dəq" }
 }
