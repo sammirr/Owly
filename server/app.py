@@ -82,6 +82,16 @@ def init_db():
                 status TEXT DEFAULT 'pending',
                 created INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS blobs(
+                child_id INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                data TEXT NOT NULL,
+                PRIMARY KEY(child_id, kind)
+            );
+            CREATE TABLE IF NOT EXISTS blocked(
+                child_id INTEGER PRIMARY KEY,
+                data TEXT NOT NULL
+            );
             """
         )
         c.commit()
@@ -142,6 +152,29 @@ class AppsReq(BaseModel):
 class CommandReq(BaseModel):
     type: str
     payload: dict = {}
+
+class ListReq(BaseModel):
+    device_token: str
+    items: list
+
+class BlockedReq(BaseModel):
+    packages: list
+
+
+def _store_blob(child_id: int, kind: str, items: list):
+    with closing(db()) as c:
+        c.execute(
+            "INSERT OR REPLACE INTO blobs(child_id,kind,data) VALUES(?,?,?)",
+            (child_id, kind, json.dumps(items)),
+        )
+        c.execute("UPDATE children SET last_seen=? WHERE id=?", (int(time.time()), child_id))
+        c.commit()
+
+
+def _read_blob(child_id: int, kind: str) -> list:
+    with closing(db()) as c:
+        row = c.execute("SELECT data FROM blobs WHERE child_id=? AND kind=?", (child_id, kind)).fetchone()
+    return json.loads(row["data"]) if row else []
 
 
 # --------------------------- parent ---------------------------
@@ -295,6 +328,62 @@ def child_apps(body: AppsReq):
         )
         c.commit()
     return {"ok": True}
+
+
+@app.post("/child/calls")
+def child_calls(body: ListReq):
+    child = child_by_devtoken(body.device_token)
+    _store_blob(child["id"], "calls", body.items)
+    return {"ok": True}
+
+
+@app.post("/child/messages")
+def child_messages(body: ListReq):
+    child = child_by_devtoken(body.device_token)
+    _store_blob(child["id"], "messages", body.items)
+    return {"ok": True}
+
+
+@app.get("/child/blocked")
+def child_blocked(device_token: str):
+    """The child app reads which packages the parent has blocked."""
+    child = child_by_devtoken(device_token)
+    with closing(db()) as c:
+        row = c.execute("SELECT data FROM blocked WHERE child_id=?", (child["id"],)).fetchone()
+    return {"packages": json.loads(row["data"]) if row else []}
+
+
+@app.get("/parent/child/{child_id}/calls")
+def parent_calls(child_id: int, authorization: str = Header(None)):
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    return {"calls": _read_blob(child_id, "calls")}
+
+
+@app.get("/parent/child/{child_id}/messages")
+def parent_messages(child_id: int, authorization: str = Header(None)):
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    return {"messages": _read_blob(child_id, "messages")}
+
+
+@app.get("/parent/child/{child_id}/blocked")
+def parent_get_blocked(child_id: int, authorization: str = Header(None)):
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    with closing(db()) as c:
+        row = c.execute("SELECT data FROM blocked WHERE child_id=?", (child_id,)).fetchone()
+    return {"packages": json.loads(row["data"]) if row else []}
+
+
+@app.post("/parent/child/{child_id}/blocked")
+def parent_set_blocked(child_id: int, body: BlockedReq, authorization: str = Header(None)):
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    with closing(db()) as c:
+        c.execute("INSERT OR REPLACE INTO blocked(child_id,data) VALUES(?,?)", (child_id, json.dumps(body.packages)))
+        c.commit()
+    return {"ok": True, "packages": body.packages}
 
 
 @app.get("/child/commands")

@@ -61,4 +61,30 @@ object ChildApi {
         post(ctx, "/child/location", JSONObject()
             .put("device_token", token).put("lat", lat).put("lng", lng).put("ts", ts))
     }
+
+    fun sendItems(ctx: Context, path: String, items: JSONArray) {
+        val token = deviceToken(ctx) ?: return
+        post(ctx, path, JSONObject().put("device_token", token).put("items", items))
+    }
+
+    fun sendApps(ctx: Context, items: JSONArray) {
+        val token = deviceToken(ctx) ?: return
+        post(ctx, "/child/apps", JSONObject().put("device_token", token).put("apps", items))
+    }
+
+    /** Fetches the package names the parent has blocked. */
+    fun fetchBlocked(ctx: Context): Set<String> {
+        val token = deviceToken(ctx) ?: return emptySet()
+        return try {
+            val conn = (URL(baseUrl(ctx) + "/child/blocked?device_token=$token").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"; connectTimeout = 15000; readTimeout = 15000
+            }
+            if (conn.responseCode !in 200..299) return emptySet()
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            val arr = JSONObject(text).optJSONArray("packages") ?: JSONArray()
+            val set = HashSet<String>()
+            for (i in 0 until arr.length()) set.add(arr.getString(i))
+            set
+        } catch (e: Exception) { emptySet() }
+    }
 }

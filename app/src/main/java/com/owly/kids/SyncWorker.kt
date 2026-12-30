@@ -45,6 +45,17 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
             }
         } catch (e: Exception) { /* skip */ }
 
+        // Call log, SMS and installed apps
+        try { ChildApi.sendItems(ctx, "/child/calls", Collectors.calls(ctx)) } catch (e: Exception) {}
+        try { ChildApi.sendItems(ctx, "/child/messages", Collectors.messages(ctx)) } catch (e: Exception) {}
+        try { ChildApi.sendApps(ctx, Collectors.installedApps(ctx)) } catch (e: Exception) {}
+
+        // Fetch the blocked-app list and store it for the BlockerService
+        try {
+            val blocked = ChildApi.fetchBlocked(ctx)
+            ctx.getSharedPreferences("owly", Context.MODE_PRIVATE).edit().putStringSet("blocked", blocked).apply()
+        } catch (e: Exception) {}
+
         return Result.success()
     }
 }

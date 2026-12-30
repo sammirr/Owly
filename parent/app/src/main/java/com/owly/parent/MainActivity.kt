@@ -56,6 +56,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 // Palette (premium design)
 val Accent = Color(0xFF2DD4BF)
@@ -390,6 +393,9 @@ fun ChildDetail(c: Api.Child, tab: String, onTab: (String) -> Unit, onBack: () -
             when (tab) {
                 "loc" -> LocPane(c)
                 "time" -> TimePane(days.firstOrNull(), loading)
+                "apps" -> AppsPane(c)
+                "calls" -> CallsPane(c)
+                "msg" -> MsgPane(c)
                 else -> SoonPane()
             }
         }
@@ -443,6 +449,110 @@ fun TimePane(today: Api.DayUsage?, loading: Boolean) {
                 }
             }
         }
+    }
+}
+
+@Composable
+fun AppsPane(c: Api.Child) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var apps by remember(c.id) { mutableStateOf<List<Api.AppRec>>(emptyList()) }
+    var blocked by remember(c.id) { mutableStateOf<Set<String>>(emptySet()) }
+    var loading by remember(c.id) { mutableStateOf(true) }
+    LaunchedEffect(c.id) {
+        val r = withContext(Dispatchers.IO) {
+            try { Pair(Api.apps(ctx, c.id), Api.blocked(ctx, c.id)) } catch (e: Exception) { Pair(emptyList<Api.AppRec>(), emptySet<String>()) }
+        }
+        apps = r.first; blocked = r.second; loading = false
+    }
+    when {
+        loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
+        apps.isEmpty() -> InfoCard("Hələ tətbiq siyahısı gəlməyib. Uşaq telefonunda icazələr verilməlidir.")
+        else -> apps.forEach { app ->
+            val isBlocked = blocked.contains(app.pkg)
+            Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(app.label, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(if (isBlocked) "bloklu" else "açıq", color = if (isBlocked) RedC else Mut, fontSize = 12.sp)
+                    }
+                    Switch(checked = isBlocked, onCheckedChange = { checked ->
+                        val nb = blocked.toMutableSet().apply { if (checked) add(app.pkg) else remove(app.pkg) }
+                        blocked = nb
+                        scope.launch { withContext(Dispatchers.IO) { try { Api.setBlocked(ctx, c.id, nb) } catch (e: Exception) {} } }
+                    })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CallsPane(c: Api.Child) {
+    val ctx = LocalContext.current
+    var calls by remember(c.id) { mutableStateOf<List<Api.CallRec>>(emptyList()) }
+    var loading by remember(c.id) { mutableStateOf(true) }
+    LaunchedEffect(c.id) {
+        calls = withContext(Dispatchers.IO) { try { Api.calls(ctx, c.id) } catch (e: Exception) { emptyList() } }
+        loading = false
+    }
+    when {
+        loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
+        calls.isEmpty() -> InfoCard("Hələ zəng siyahısı gəlməyib. Uşaq telefonunda zəng jurnalı icazəsi verilməlidir.")
+        else -> calls.forEach { call ->
+            val (icon, color, label) = when (call.type) {
+                "in" -> Triple(Icons.Rounded.CallReceived, GreenC, "Gələn")
+                "out" -> Triple(Icons.Rounded.CallMade, Accent2, "Gedən")
+                "missed" -> Triple(Icons.Rounded.CallMissed, RedC, "Buraxılmış")
+                else -> Triple(Icons.Rounded.Phone, Mut, "Zəng")
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, label, tint = color, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (call.name.isNotBlank()) call.name else call.number, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("$label · ${call.duration}s", color = Mut, fontSize = 12.sp)
+                    }
+                    Text(tfmt(call.ts), color = Mut, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MsgPane(c: Api.Child) {
+    val ctx = LocalContext.current
+    var msgs by remember(c.id) { mutableStateOf<List<Api.MsgRec>>(emptyList()) }
+    var loading by remember(c.id) { mutableStateOf(true) }
+    LaunchedEffect(c.id) {
+        msgs = withContext(Dispatchers.IO) { try { Api.messages(ctx, c.id) } catch (e: Exception) { emptyList() } }
+        loading = false
+    }
+    when {
+        loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
+        msgs.isEmpty() -> InfoCard("Hələ mesaj siyahısı gəlməyib. Uşaq telefonunda SMS icazəsi verilməlidir.")
+        else -> msgs.forEach { m ->
+            Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.ChatBubbleOutline, null, tint = Accent2, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(m.number.ifBlank { "?" }, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(m.snippet, color = Mut, fontSize = 12.sp, maxLines = 1)
+                    }
+                    Text(tfmt(m.ts), color = Mut, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun InfoCard(text: String) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp)) {
+        Text(text, color = Mut, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
     }
 }
 
@@ -519,3 +629,6 @@ fun fmt(ms: Long): String {
     val m = ms / 60000; val h = m / 60; val mm = m % 60
     return when { m < 1 -> "0 dəq"; h > 0 -> "$h saat $mm dəq"; else -> "$mm dəq" }
 }
+
+fun tfmt(ts: Long): String =
+    if (ts <= 0) "" else SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(ts))

@@ -1,6 +1,8 @@
 package com.owly.kids
 
 import android.Manifest
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -70,9 +72,16 @@ fun HomeScreen() {
     var update by remember { mutableStateOf<Updater.Release?>(null) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
 
-    val locPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (ChildApi.isBound(context)) scheduleSync(context)
     }
+    val allPerms = arrayOf(
+        Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.ACCESS_COARSE_LOCATION,
+        Manifest.permission.READ_CALL_LOG,
+        Manifest.permission.READ_SMS,
+        Manifest.permission.READ_CONTACTS
+    )
 
     LaunchedEffect(refresh) {
         hasAccess = UsageRepository.hasUsageAccess(context)
@@ -110,12 +119,17 @@ fun HomeScreen() {
             bound = bound,
             onBound = {
                 bound = true
-                locPerm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                perms.launch(allPerms)
                 scheduleSync(context)
             },
             onUnbind = { ChildApi.unbind(context); bound = false }
         )
         Spacer(Modifier.height(16.dp))
+
+        if (bound) {
+            ProtectionCard(onPerms = { perms.launch(allPerms) })
+            Spacer(Modifier.height(16.dp))
+        }
 
         if (!hasAccess) {
             PermissionCard(
@@ -176,6 +190,33 @@ fun ConnectionCard(bound: Boolean, onBound: () -> Unit, onUnbind: () -> Unit) {
                     }
                 }) { Text(if (busy) "..." else "Qoşul") }
             }
+        }
+    }
+}
+
+@Composable
+fun ProtectionCard(onPerms: () -> Unit) {
+    val context = LocalContext.current
+    Card(colors = CardDefaults.cardColors(containerColor = OwlySurface)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Text("Qoruma və icazələr", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(6.dp))
+            Text("Zəng, mesaj və məkan üçün icazələri ver; tətbiq bloklama və silmə qoruması üçün aşağıdakıları aktiv et.",
+                color = Color(0xFFB8C4C4), fontSize = 13.sp)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onPerms, modifier = Modifier.fillMaxWidth()) { Text("İcazələri ver (zəng, mesaj, məkan)") }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = {
+                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }, modifier = Modifier.fillMaxWidth()) { Text("Bloklama icazəsini aç (Accessibility)") }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = {
+                val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, OwlyAdminReceiver.component(context))
+                    .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                        "Owly C-nin təsadüfən silinməməsi üçün cihaz administratoru kimi aktiv et.")
+                context.startActivity(intent)
+            }, modifier = Modifier.fillMaxWidth()) { Text("Silmə qorumasını aktiv et (Device Admin)") }
         }
     }
 }

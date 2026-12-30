@@ -110,4 +110,42 @@ object Api {
         }
         return out
     }
+
+    data class CallRec(val name: String, val number: String, val type: String, val duration: Long, val ts: Long)
+    data class MsgRec(val number: String, val snippet: String, val type: String, val ts: Long)
+    data class AppRec(val label: String, val pkg: String)
+
+    fun calls(ctx: Context, childId: Int): List<CallRec> {
+        val arr = JSONObject(request(ctx, "GET", "/parent/child/$childId/calls", auth = true)).optJSONArray("calls") ?: JSONArray()
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            CallRec(o.optString("name", ""), o.optString("number", ""), o.optString("type", "other"), o.optLong("duration", 0), o.optLong("ts", 0))
+        }
+    }
+
+    fun messages(ctx: Context, childId: Int): List<MsgRec> {
+        val arr = JSONObject(request(ctx, "GET", "/parent/child/$childId/messages", auth = true)).optJSONArray("messages") ?: JSONArray()
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            MsgRec(o.optString("number", ""), o.optString("snippet", ""), o.optString("type", "in"), o.optLong("ts", 0))
+        }
+    }
+
+    fun apps(ctx: Context, childId: Int): List<AppRec> {
+        val arr = JSONObject(request(ctx, "GET", "/parent/child/$childId/apps", auth = true)).optJSONArray("apps") ?: JSONArray()
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            AppRec(o.optString("label", o.optString("pkg", "?")), o.optString("pkg", ""))
+        }.sortedBy { it.label.lowercase() }
+    }
+
+    fun blocked(ctx: Context, childId: Int): Set<String> {
+        val arr = JSONObject(request(ctx, "GET", "/parent/child/$childId/blocked", auth = true)).optJSONArray("packages") ?: JSONArray()
+        return (0 until arr.length()).map { arr.getString(it) }.toHashSet()
+    }
+
+    fun setBlocked(ctx: Context, childId: Int, packages: Set<String>) {
+        val body = JSONObject().put("packages", JSONArray(packages.toList()))
+        request(ctx, "POST", "/parent/child/$childId/blocked", body, auth = true)
+    }
 }

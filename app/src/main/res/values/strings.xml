@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Owly C</string>
+    <string name="accessibility_desc">Valideyn tərəfindən bloklanan tətbiqləri bağlamaq üçün Owly C bu icazəyə ehtiyac duyur.</string>
 </resources>
