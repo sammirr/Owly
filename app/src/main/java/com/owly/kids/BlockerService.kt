@@ -1,11 +1,21 @@
 package com.owly.kids
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityService.ScreenshotResult
+import android.accessibilityservice.AccessibilityService.TakeScreenshotCallback
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Build
+import android.util.Base64
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
+import androidx.annotation.RequiresApi
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
@@ -41,6 +51,53 @@ class BlockerService : AccessibilityService() {
                 try { Thread.sleep(15000) } catch (e: InterruptedException) { break }
             }
         }
+        // Live-screen capture loop: when the parent requests it, grab a frame
+        // every ~2s via the accessibility screenshot API (no extra permission).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            thread(name = "owly-screen") {
+                while (running) {
+                    try {
+                        if (ChildApi.screenRequested(this)) {
+                            captureScreenB64()?.let { ChildApi.sendScreen(this, it) }
+                        }
+                    } catch (e: Exception) {}
+                    try { Thread.sleep(2000) } catch (e: InterruptedException) { break }
+                }
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun captureScreenB64(): String? {
+        val latch = CountDownLatch(1)
+        var result: String? = null
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(res: ScreenshotResult) {
+                    try {
+                        val hw = res.hardwareBuffer
+                        val bmp = Bitmap.wrapHardwareBuffer(hw, res.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
+                        hw.close()
+                        if (bmp != null) {
+                            val scaled = scaleDown(bmp, 480)
+                            val bos = ByteArrayOutputStream()
+                            scaled.compress(Bitmap.CompressFormat.JPEG, 40, bos)
+                            result = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+                        }
+                    } catch (e: Exception) {}
+                    latch.countDown()
+                }
+                override fun onFailure(errorCode: Int) { latch.countDown() }
+            })
+            latch.await(4, TimeUnit.SECONDS)
+        } catch (e: Exception) {}
+        return result
+    }
+
+    private fun scaleDown(b: Bitmap, maxW: Int): Bitmap {
+        if (b.width <= maxW) return b
+        val h = b.height * maxW / b.width
+        return Bitmap.createScaledBitmap(b, maxW, h, true)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

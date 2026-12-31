@@ -100,6 +100,12 @@ def init_db():
             c.commit()
         except Exception:
             pass  # column already exists
+        # Migration: live-screen request flag per child.
+        try:
+            c.execute("ALTER TABLE children ADD COLUMN screen_on INTEGER DEFAULT 0")
+            c.commit()
+        except Exception:
+            pass
 
 
 # --------------------------- helpers ---------------------------
@@ -170,6 +176,14 @@ class RenameReq(BaseModel):
 
 class PinReq(BaseModel):
     pin: str
+
+class ScreenReq(BaseModel):
+    device_token: str
+    img: str
+    ts: int = 0
+
+class ScreenToggle(BaseModel):
+    on: bool
 
 
 def _store_blob(child_id: int, kind: str, items: list):
@@ -261,12 +275,49 @@ def parent_get_pin(authorization: str = Header(None)):
 
 @app.get("/child/config")
 def child_config(device_token: str):
-    """The child reads its protection PIN; protect is on when a PIN is set."""
+    """The child reads its protection PIN and whether live screen is requested."""
     child = child_by_devtoken(device_token)
     with closing(db()) as c:
         row = c.execute("SELECT pin FROM parents WHERE id=?", (child["parent_id"],)).fetchone()
     pin = (row["pin"] if row and row["pin"] else "")
-    return {"pin": pin, "protect": bool(pin)}
+    try:
+        screen_on = bool(child["screen_on"])
+    except (IndexError, KeyError):
+        screen_on = False
+    return {"pin": pin, "protect": bool(pin), "screen_on": screen_on}
+
+
+@app.post("/child/screen")
+def child_screen(body: ScreenReq):
+    """The child uploads its latest screen frame (base64 JPEG)."""
+    child = child_by_devtoken(body.device_token)
+    ts = body.ts or int(time.time())
+    with closing(db()) as c:
+        c.execute("INSERT OR REPLACE INTO blobs(child_id,kind,data) VALUES(?,?,?)",
+                  (child["id"], "screen", json.dumps({"img": body.img, "ts": ts})))
+        c.execute("UPDATE children SET last_seen=? WHERE id=?", (int(time.time()), child["id"]))
+        c.commit()
+    return {"ok": True}
+
+
+@app.get("/parent/child/{child_id}/screen")
+def parent_screen(child_id: int, authorization: str = Header(None)):
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    with closing(db()) as c:
+        row = c.execute("SELECT data FROM blobs WHERE child_id=? AND kind='screen'", (child_id,)).fetchone()
+    return json.loads(row["data"]) if row else {"img": "", "ts": 0}
+
+
+@app.post("/parent/child/{child_id}/screen_request")
+def parent_screen_request(child_id: int, body: ScreenToggle, authorization: str = Header(None)):
+    """Parent turns live screen on/off; the child polls this flag."""
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    with closing(db()) as c:
+        c.execute("UPDATE children SET screen_on=? WHERE id=?", (1 if body.on else 0, child_id))
+        c.commit()
+    return {"ok": True, "on": body.on}
 
 
 @app.get("/parent/children")

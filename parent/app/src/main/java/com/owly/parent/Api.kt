@@ -87,6 +87,17 @@ object Api {
         request(ctx, "POST", "/parent/pin", JSONObject().put("pin", pin), auth = true)
     }
 
+    /** Live screen: toggle the request, and fetch the latest frame. */
+    fun screenRequest(ctx: Context, childId: Int, on: Boolean) {
+        request(ctx, "POST", "/parent/child/$childId/screen_request", JSONObject().put("on", on), auth = true)
+    }
+
+    data class Screen(val img: String, val ts: Long)
+    fun screen(ctx: Context, childId: Int): Screen {
+        val o = JSONObject(request(ctx, "GET", "/parent/child/$childId/screen", auth = true))
+        return Screen(o.optString("img", ""), o.optLong("ts", 0))
+    }
+
     fun children(ctx: Context): List<Child> {
         val r = JSONObject(request(ctx, "GET", "/parent/children", auth = true))
         val arr: JSONArray = r.getJSONArray("children")

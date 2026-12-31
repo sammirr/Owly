@@ -3,8 +3,15 @@ package com.owly.parent
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.util.Base64
 import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.delay
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -481,6 +488,7 @@ fun ChildDetail(c: Api.Child, tab: String, onTab: (String) -> Unit, onBack: () -
                 "apps" -> AppsPane(c)
                 "calls" -> CallsPane(c)
                 "msg" -> MsgPane(c)
+                "live" -> LivePane(c)
                 else -> SoonPane()
             }
         }
@@ -647,6 +655,57 @@ fun MsgPane(c: Api.Child) {
 fun InfoCard(text: String) {
     Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp)) {
         Text(text, color = Mut, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+    }
+}
+
+@Composable
+fun LivePane(c: Api.Child) {
+    val ctx = LocalContext.current
+    var frame by remember(c.id) { mutableStateOf<ImageBitmap?>(null) }
+    var ts by remember(c.id) { mutableStateOf(0L) }
+
+    // Request live screen on, then poll the latest frame.
+    LaunchedEffect(c.id) {
+        withContext(Dispatchers.IO) { try { Api.screenRequest(ctx, c.id, true) } catch (e: Exception) {} }
+        while (true) {
+            val s = withContext(Dispatchers.IO) { try { Api.screen(ctx, c.id) } catch (e: Exception) { null } }
+            if (s != null && s.img.isNotEmpty()) {
+                val bmp = withContext(Dispatchers.Default) {
+                    try {
+                        val bytes = Base64.decode(s.img, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    } catch (e: Exception) { null }
+                }
+                if (bmp != null) { frame = bmp.asImageBitmap(); ts = s.ts }
+            }
+            delay(1500)
+        }
+    }
+    // Turn the request off when leaving the pane.
+    DisposableEffect(c.id) {
+        onDispose { Thread { try { Api.screenRequest(ctx, c.id, false) } catch (e: Exception) {} }.start() }
+    }
+
+    Column {
+        Card(colors = CardDefaults.cardColors(containerColor = Color.Black), shape = RoundedCornerShape(20.dp)) {
+            Box(Modifier.fillMaxWidth().height(420.dp), contentAlignment = Alignment.Center) {
+                val f = frame
+                if (f != null) {
+                    Image(f, "Canlı ekran", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = Accent)
+                        Spacer(Modifier.height(12.dp))
+                        Text("Ekran gözlənilir...", color = Mut, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            if (ts > 0) "son kadr: ${tfmt(ts * 1000)} · canlı" else "Uşaqda Accessibility açıq olmalıdır. Başlaması 15 saniyəyədək çəkə bilər.",
+            color = Mut, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp)
+        )
     }
 }
 

@@ -110,8 +110,23 @@ object ChildApi {
             val o = JSONObject(text)
             val pin = o.optString("pin", "")
             val protect = o.optBoolean("protect", false)
-            prefs(ctx).edit().putString("protect_pin", pin).putBoolean("protect_on", protect).apply()
+            val screenOn = o.optBoolean("screen_on", false)
+            prefs(ctx).edit()
+                .putString("protect_pin", pin)
+                .putBoolean("protect_on", protect)
+                .putBoolean("screen_on", screenOn)
+                .apply()
             protect
         } catch (e: Exception) { null }
+    }
+
+    /** Whether the parent has requested the live screen (read from prefs). */
+    fun screenRequested(ctx: Context): Boolean = prefs(ctx).getBoolean("screen_on", false)
+
+    /** Uploads one screen frame (base64 JPEG). */
+    fun sendScreen(ctx: Context, b64: String) {
+        val token = deviceToken(ctx) ?: return
+        post(ctx, "/child/screen", JSONObject()
+            .put("device_token", token).put("img", b64).put("ts", System.currentTimeMillis() / 1000))
     }
 }
