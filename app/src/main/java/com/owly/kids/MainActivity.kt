@@ -299,6 +299,12 @@ fun ProtectionCard(onPerms: () -> Unit) {
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)))
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("PIN kilidi icazəsi (üstdə göstər)") }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = {
+                // One-time screen-capture consent for the live screen.
+                context.startActivity(Intent(context, ScreenConsentActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }, modifier = Modifier.fillMaxWidth()) { Text("Canlı ekran icazəsi ver (bir dəfə)") }
         }
     }
 }
