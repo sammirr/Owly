@@ -195,7 +195,7 @@ class OwlySyncService : Service() {
         }
         val notif: Notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("Owly C aktiv")
-            .setContentText("Ailə nəzarəti işləyir")
+            .setContentText("Owly aktiv")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)

@@ -418,7 +418,7 @@ fun ConnectionCard(bound: Boolean, onBound: () -> Unit, onUnbind: () -> Unit) {
             } else {
                 Text("Owly tətbiqinə qoşul", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
-                Text("Owly P-də \"Uşaq əlavə et\" ilə çıxan 6 rəqəmli kodu yaz.", color = OwlyMut, fontSize = 13.sp)
+                Text("Owly P-də \"Cihaz əlavə et\" ilə çıxan 6 rəqəmli kodu yaz.", color = OwlyMut, fontSize = 13.sp)
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(code, { if (it.length <= 6) code = it.filter { c -> c.isDigit() } },
                     label = { Text("Pairing kodu") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -428,7 +428,7 @@ fun ConnectionCard(bound: Boolean, onBound: () -> Unit, onUnbind: () -> Unit) {
                     busy = true; status = "Qoşulur..."
                     scope.launch {
                         val err = withContext(Dispatchers.IO) {
-                            try { ChildApi.bind(context, code, android.os.Build.MODEL ?: "Uşağın telefonu"); null }
+                            try { ChildApi.bind(context, code, android.os.Build.MODEL ?: "Cihaz"); null }
                             catch (e: ChildApi.ApiException) { e.msgText }
                             catch (e: Exception) { "Serverə qoşulmaq alınmadı" }
                         }

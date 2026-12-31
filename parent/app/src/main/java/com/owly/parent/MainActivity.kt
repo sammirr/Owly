@@ -351,7 +351,7 @@ fun HomeScreen(
     val sel = current ?: children.firstOrNull()
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-        // Header: owl + "Owly" ... bell ... "+ Uşaq" pill
+        // Header: owl + "Owly" ... bell ... "+ Cihaz" pill
         Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Image(painterResource(R.drawable.owl), null, modifier = Modifier.size(34.dp))
             Spacer(Modifier.width(10.dp))
@@ -373,7 +373,7 @@ fun HomeScreen(
             ) {
                 Icon(Icons.Rounded.Add, null, tint = Accent, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(5.dp))
-                Text("Uşaq", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("Cihaz", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -399,7 +399,7 @@ fun HomeScreen(
         }
 
         if (children.isEmpty() && status == null)
-            InfoCard("Hələ uşaq yoxdur. Yuxarıdakı \"Uşaq əlavə et\" düyməsindən pairing kodu yarat və Owly C-yə yaz.")
+            InfoCard("Hələ cihaz yoxdur. Yuxarıdakı \"Cihaz əlavə et\" düyməsindən pairing kodu yarat və Owly C-yə yaz.")
         status?.let { Text(it, color = Mut, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
 
         sel?.let { c ->
@@ -456,7 +456,7 @@ fun ChildSelectorCard(
                         leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = Accent) },
                         onClick = { menuOpen = false; renameOpen = true })
                     DropdownMenuItem(
-                        text = { Text("Uşağı sil", color = RedC) },
+                        text = { Text("Cihazı sil", color = RedC) },
                         leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = RedC) },
                         onClick = { menuOpen = false; deleteOpen = true })
                 }
@@ -470,7 +470,7 @@ fun ChildSelectorCard(
             onDismissRequest = { renameOpen = false }, containerColor = Color(0xFF15212E),
             title = { Text("Adını dəyiş", color = Txt) },
             text = {
-                OutlinedTextField(newName, { newName = it }, singleLine = true, label = { Text("Uşağın adı") },
+                OutlinedTextField(newName, { newName = it }, singleLine = true, label = { Text("Cihazın adı") },
                     colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Txt, unfocusedTextColor = Txt,
                         focusedBorderColor = Accent, unfocusedBorderColor = Mut, focusedLabelColor = Accent, unfocusedLabelColor = Mut))
             },
@@ -482,7 +482,7 @@ fun ChildSelectorCard(
         AlertDialog(
             onDismissRequest = { deleteOpen = false }, containerColor = Color(0xFF15212E),
             icon = { Icon(Icons.Rounded.Delete, null, tint = RedC) },
-            title = { Text("Uşağı silmək?", color = Txt) },
+            title = { Text("Cihazı silmək?", color = Txt) },
             text = { Text("\"${c.name}\" cihazı və bütün hesabatları silinəcək. Bu əməliyyat geri qaytarıla bilməz.", color = Mut) },
             confirmButton = { TextButton(onClick = { deleteOpen = false; onDelete() }) { Text("Sil", color = RedC, fontWeight = FontWeight.Bold) } },
             dismissButton = { TextButton(onClick = { deleteOpen = false }) { Text("Ləğv et", color = Mut) } }
@@ -614,9 +614,9 @@ fun ReportScreen(child: Api.Child?) {
         Segment(listOf("Gün", "Həftə", "Ay"), span) { span = it }
         Spacer(Modifier.height(16.dp))
         when {
-            child == null -> InfoCard("Hələ uşaq yoxdur.")
+            child == null -> InfoCard("Hələ cihaz yoxdur.")
             loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
-            days.isEmpty() -> InfoCard("Hələ hesabat gəlməyib. Uşaq telefonunda \"Usage access\" verilməlidir.")
+            days.isEmpty() -> InfoCard("Hələ hesabat gəlməyib. Cihazda \"Usage access\" verilməlidir.")
             else -> {
                 val count = when (span) { 0 -> 1; 1 -> 7; else -> 30 }
                 val set = days.take(count).reversed()
@@ -778,7 +778,7 @@ fun TimePane(today: Api.DayUsage?, loading: Boolean) {
     when {
         loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
         today == null -> Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp)) {
-            Text("Hələ hesabat gəlməyib. Uşaq telefonunda \"Usage access\" icazəsi verilməlidir.", color = Mut, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+            Text("Hələ hesabat gəlməyib. Cihazda \"Usage access\" icazəsi verilməlidir.", color = Mut, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
         }
         else -> {
             Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp)) {
@@ -844,7 +844,7 @@ fun AppsPane(c: Api.Child) {
 
     when {
         loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
-        apps.isEmpty() -> InfoCard("Hələ tətbiq siyahısı gəlməyib. Uşaq telefonunda icazələr verilməlidir.")
+        apps.isEmpty() -> InfoCard("Hələ tətbiq siyahısı gəlməyib. Cihazda icazələr verilməlidir.")
         else -> {
             val blockedApps = apps.filter { blocked.contains(it.pkg) }
             val openApps = apps.filter { !blocked.contains(it.pkg) }
@@ -944,7 +944,7 @@ fun CallsPane(c: Api.Child) {
     }
     when {
         loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
-        calls.isEmpty() -> InfoCard("Hələ zəng siyahısı gəlməyib. Uşaq telefonunda zəng jurnalı icazəsi verilməlidir.")
+        calls.isEmpty() -> InfoCard("Hələ zəng siyahısı gəlməyib. Cihazda zəng jurnalı icazəsi verilməlidir.")
         else -> calls.forEach { call ->
             val (icon, color, label) = when (call.type) {
                 "in" -> Triple(Icons.Rounded.CallReceived, GreenC, "Gələn")
@@ -978,7 +978,7 @@ fun MsgPane(c: Api.Child) {
     }
     when {
         loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
-        msgs.isEmpty() -> InfoCard("Hələ mesaj siyahısı gəlməyib. Uşaq telefonunda SMS icazəsi verilməlidir.")
+        msgs.isEmpty() -> InfoCard("Hələ mesaj siyahısı gəlməyib. Cihazda SMS icazəsi verilməlidir.")
         else -> msgs.forEach { m ->
             Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1047,7 +1047,7 @@ fun LivePane(c: Api.Child) {
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            if (ts > 0) "son kadr: ${tfmt(ts * 1000)} · canlı" else "Uşaqda Accessibility açıq olmalıdır. Başlaması 15 saniyəyədək çəkə bilər.",
+            if (ts > 0) "son kadr: ${tfmt(ts * 1000)} · canlı" else "Cihazda Accessibility açıq olmalıdır. Başlaması 15 saniyəyədək çəkə bilər.",
             color = Mut, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp)
         )
     }
@@ -1103,10 +1103,10 @@ fun SettingsScreen(onLogout: () -> Unit) {
             Text("v${BuildConfig.VERSION_NAME}", color = Mut, fontSize = 12.sp)
         }
 
-        SectionLabel("Ailə")
+        SectionLabel("Cihazlar")
         Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
             Column {
-                SettingsRow(Icons.Rounded.Person, "Uşaqları idarə et", "əlavə et, ad dəyiş, ayır") { Toast.makeText(ctx, "Uşaqları Ana səhifədən idarə et", Toast.LENGTH_SHORT).show() }
+                SettingsRow(Icons.Rounded.Person, "Cihazları idarə et", "əlavə et, ad dəyiş, ayır") { Toast.makeText(ctx, "Cihazları Owly səhifəsindən idarə et", Toast.LENGTH_SHORT).show() }
                 HorizontalDivider(color = Line)
                 SettingsRow(Icons.Rounded.Security, "Təhlükəsiz zonalar", "ev · məktəb") { Toast.makeText(ctx, "Tezliklə", Toast.LENGTH_SHORT).show() }
                 HorizontalDivider(color = Line)
@@ -1118,7 +1118,7 @@ fun SettingsScreen(onLogout: () -> Unit) {
         Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
             SettingsRow(
                 Icons.Rounded.Security, "Silmə PIN-i",
-                if (pin.isNullOrEmpty()) "təyin edilməyib — uşaq tətbiqi silə bilər" else "silmə və ayarlar PIN-lə qorunur",
+                if (pin.isNullOrEmpty()) "təyin edilməyib — cihaz tətbiqi silə bilər" else "silmə və ayarlar PIN-lə qorunur",
                 badge = if (pin.isNullOrEmpty()) null else "Aktiv",
                 subColor = if (pin.isNullOrEmpty()) RedC else Mut
             ) { pinDialog = true }
@@ -1149,7 +1149,7 @@ fun SettingsScreen(onLogout: () -> Unit) {
             title = { Text("Silmə / ayarlar PIN-i", color = Txt) },
             text = {
                 Column {
-                    Text("Uşağın telefonunda Owly C-ni silmək, dayandırmaq və ya icazələri dəyişmək üçün bu PIN tələb olunacaq. Uşaq PIN-i bilmədən heç nə edə bilməz. Boş saxlasan qoruma sönür.",
+                    Text("Cihazda Owly C-ni silmək, dayandırmaq və ya icazələri dəyişmək üçün bu PIN tələb olunacaq. Cihaz PIN-i bilmədən heç nə edə bilməz. Boş saxlasan qoruma sönür.",
                         color = Mut, fontSize = 13.sp)
                     Spacer(Modifier.height(14.dp))
                     OutlinedTextField(
