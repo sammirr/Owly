@@ -83,12 +83,12 @@ private fun PinGate(storedPin: String, onSuccess: () -> Unit, onCancel: () -> Un
 
         OutlinedTextField(
             value = input,
-            onValueChange = { input = it.filter { c -> c.isDigit() }.take(8); error = false },
+            onValueChange = { input = it.take(32); error = false },
             singleLine = true,
             isError = error,
-            label = { Text("PIN") },
+            label = { Text("PIN / parol") },
             visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth()
         )
         if (error) {
@@ -101,7 +101,7 @@ private fun PinGate(storedPin: String, onSuccess: () -> Unit, onCancel: () -> Un
             onClick = {
                 if (input.isNotEmpty() && input == storedPin) onSuccess() else error = true
             },
-            enabled = input.length >= 4,
+            enabled = input.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().height(50.dp)
         ) { Text("Təsdiq et", fontWeight = FontWeight.Bold) }
 

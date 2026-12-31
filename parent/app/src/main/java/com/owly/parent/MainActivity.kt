@@ -761,10 +761,10 @@ fun SettingsScreen(onLogout: () -> Unit) {
                     Spacer(Modifier.height(14.dp))
                     OutlinedTextField(
                         value = input,
-                        onValueChange = { input = it.filter { c -> c.isDigit() }.take(8) },
+                        onValueChange = { input = it.take(32) },
                         singleLine = true,
-                        label = { Text("PIN (4-8 rəqəm)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        label = { Text("PIN / parol (ən azı 4 simvol)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Txt, unfocusedTextColor = Txt,
                             focusedBorderColor = Accent, unfocusedBorderColor = Mut,
@@ -774,14 +774,18 @@ fun SettingsScreen(onLogout: () -> Unit) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val p = input
+                    val p = input.trim()
+                    if (p.isNotEmpty() && p.length < 4) {
+                        Toast.makeText(ctx, "PIN ən azı 4 simvol olmalıdır", Toast.LENGTH_SHORT).show()
+                        return@TextButton
+                    }
                     pinDialog = false
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { try { Api.setPin(ctx, p); true } catch (e: Exception) { false } }
                         if (ok) { pin = p; Toast.makeText(ctx, if (p.isEmpty()) "Qoruma söndürüldü" else "PIN yadda saxlanıldı", Toast.LENGTH_SHORT).show() }
                         else Toast.makeText(ctx, "Yadda saxlanmadı — server?", Toast.LENGTH_SHORT).show()
                     }
-                }) { Text(if (input.length in 4..8) "Yadda saxla" else "Qorumanı söndür", color = Accent, fontWeight = FontWeight.Bold) }
+                }) { Text(if (input.trim().isEmpty()) "Qorumanı söndür" else "Yadda saxla", color = Accent, fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { pinDialog = false }) { Text("Ləğv et", color = Mut) } }
         )

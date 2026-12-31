@@ -60,6 +60,18 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        // App-open lock: when a PIN is set, opening Owly C requires the parent PIN
+        // (unless within the grace window granted by a recent correct PIN).
+        val p = getSharedPreferences("owly", MODE_PRIVATE)
+        val protect = p.getBoolean("protect_on", false) && !p.getString("protect_pin", "").isNullOrEmpty()
+        val inGrace = p.getLong("protect_grace_until", 0L) > System.currentTimeMillis()
+        if (protect && !inGrace) {
+            startActivity(Intent(this, PinLockActivity::class.java))
+        }
+    }
 }
 
 @Composable

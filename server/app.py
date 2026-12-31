@@ -245,7 +245,8 @@ def _parent_pin(parent: sqlite3.Row) -> str:
 def parent_set_pin(body: PinReq, authorization: str = Header(None)):
     """Sets the protection PIN (digits only). Empty string disables protection."""
     parent = parent_by_token(authorization)
-    pin = "".join(ch for ch in body.pin if ch.isdigit())[:8]
+    # Allow letters + digits, any length up to 32. Empty disables protection.
+    pin = body.pin.strip()[:32]
     with closing(db()) as c:
         c.execute("UPDATE parents SET pin=? WHERE id=?", (pin, parent["id"]))
         c.commit()
