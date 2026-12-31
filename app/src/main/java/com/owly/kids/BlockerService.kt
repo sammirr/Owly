@@ -1,8 +1,10 @@
 package com.owly.kids
 
 import android.accessibilityservice.AccessibilityService
+import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import kotlin.concurrent.thread
 
@@ -41,15 +43,66 @@ class BlockerService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val type = event?.eventType ?: return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) return
+
+        // --- Uninstall / device-admin protection ---
+        // While Owly is an active device admin, block any screen that is trying to
+        // uninstall it or deactivate its admin, so the child can't remove it.
+        if (adminActive() && pkg in GUARD_PKGS) {
+            if (guardAgainstRemoval(pkg)) return
+        }
+
+        // --- App blocking ---
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         // Ignore the launcher and system UI so we don't fight with Home itself.
         if (pkg.contains("launcher") || pkg == "com.android.systemui") return
         if (blockedSet().contains(pkg)) {
             performGlobalAction(GLOBAL_ACTION_HOME)
             Toast.makeText(this, "Bu tətbiq valideyn tərəfindən bloklanıb", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun adminActive(): Boolean = try {
+        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        dpm.isAdminActive(OwlyAdminReceiver.component(this))
+    } catch (e: Exception) { false }
+
+    /**
+     * If the current window is the package-installer uninstall dialog for Owly,
+     * or a Settings screen deactivating Owly's device admin, bounce out of it.
+     * Returns true if it intervened. The App-info page itself is NOT blocked
+     * (the parent needs it to grant permissions) — only the uninstall confirm
+     * dialog and the admin-deactivation screen are.
+     */
+    private fun guardAgainstRemoval(pkg: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val text = collectText(root).lowercase()
+        if (!text.contains("owly")) return false
+
+        val isInstaller = pkg.contains("packageinstaller")
+        val isDeactivate = DEACTIVATE_WORDS.any { text.contains(it) }
+        if (isInstaller || isDeactivate) {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            Toast.makeText(this, "Owly C valideyn qoruması altındadır — silinə bilməz", Toast.LENGTH_SHORT).show()
+            return true
+        }
+        return false
+    }
+
+    /** Collects visible text + content descriptions from a node tree (bounded). */
+    private fun collectText(node: AccessibilityNodeInfo?, depth: Int = 0, budget: IntArray = intArrayOf(400)): String {
+        if (node == null || depth > 25 || budget[0] <= 0) return ""
+        budget[0]--
+        val sb = StringBuilder()
+        node.text?.let { sb.append(it).append(' ') }
+        node.contentDescription?.let { sb.append(it).append(' ') }
+        for (i in 0 until node.childCount) {
+            sb.append(collectText(node.getChild(i), depth + 1, budget))
+        }
+        return sb.toString()
     }
 
     override fun onInterrupt() {}
@@ -62,5 +115,23 @@ class BlockerService : AccessibilityService() {
     private fun blockedSet(): Set<String> {
         val prefs = getSharedPreferences("owly", Context.MODE_PRIVATE)
         return prefs.getStringSet("blocked", emptySet()) ?: emptySet()
+    }
+
+    companion object {
+        // Screens that can remove the app or its admin rights.
+        private val GUARD_PKGS = setOf(
+            "com.android.settings",
+            "com.google.android.packageinstaller",
+            "com.android.packageinstaller",
+            "com.miui.packageinstaller",
+            "com.samsung.android.packageinstaller",
+            "com.miui.securitycenter",
+            "com.lbe.security.miui"
+        )
+        // Words (lowercase, several locales) that mark an admin-deactivation screen.
+        private val DEACTIVATE_WORDS = listOf(
+            "deactivate", "deaktiv", "deaktivləşdir", "ləğv et",
+            "disable", "administrator", "device admin", "cihaz admin"
+        )
     }
 }

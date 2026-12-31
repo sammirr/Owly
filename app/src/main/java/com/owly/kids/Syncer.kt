@@ -38,7 +38,9 @@ object Syncer {
             if (hasLocation(ctx)) {
                 val client = LocationServices.getFusedLocationProviderClient(ctx)
                 var loc = try {
-                    Tasks.await(client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, CancellationTokenSource().token))
+                    // HIGH_ACCURACY asks for a real GPS fix; BALANCED can be off by
+                    // hundreds of metres (wifi/cell only) and showed the wrong place.
+                    Tasks.await(client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, CancellationTokenSource().token))
                 } catch (e: Exception) { null }
                 if (loc == null) loc = try { Tasks.await(client.lastLocation) } catch (e: Exception) { null }
                 if (loc != null) ChildApi.sendLocation(ctx, loc.latitude, loc.longitude, System.currentTimeMillis() / 1000)
