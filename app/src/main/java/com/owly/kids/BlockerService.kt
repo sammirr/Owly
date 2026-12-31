@@ -53,30 +53,46 @@ class BlockerService : AccessibilityService() {
         if (pkg == packageName) return
 
         // --- PIN protection ---
-        // The child may use the Settings app freely. Only screens that show
-        // anything belonging to Owly (its notifications toggle, app-info,
-        // uninstall, accessibility entry, device admin, or its row in any list)
-        // are bounced and ask for the parent PIN. Self-install/update is exempt.
-        if (protectOn() && !inGrace() && pkg in GUARD_PKGS) {
-            lastGuardPkg = pkg
-            // Fastest path: the child TAPS an Owly row/toggle. Catch the click
-            // itself and bounce in the same instant, before Owly's page opens.
-            if (type == AccessibilityEvent.TYPE_VIEW_CLICKED && clickHitsOwly(event.source)) {
+        // The child may use the Settings app and launcher freely. Owly is locked:
+        // the parent PIN is demanded the instant the child touches anything that
+        // is Owly's own (its icon's App-info popup, its row/toggle, its app-info /
+        // notification / accessibility / admin page, or its uninstall).
+        if (protectOn() && !inGrace()) {
+
+            // 1) FASTEST path — the child CLICKS something that is Owly itself.
+            // Match only the clicked element's own label (not neighbours in a
+            // list), so tapping another app in the same list does NOT bounce.
+            if (type == AccessibilityEvent.TYPE_VIEW_CLICKED && clickIsOwly(event)) {
                 bounceToPin(); return
             }
-            if (scanAndGuard(pkg)) return
-            // Settings lists load asynchronously and the child may scroll Owly
-            // into view later, so re-scan for a few seconds after the page opens
-            // (and content-changed events below re-scan while scrolling).
-            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) armRescans(pkg)
-        } else if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg !in GUARD_PKGS) {
+
+            // 2) The launcher long-press popup for Owly (App info / Uninstall /
+            // Widgets). Caught the instant the popup window appears — before the
+            // Settings app-info page even opens.
+            if (pkg.contains("launcher") && type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                val root = rootInActiveWindow
+                if (root != null) {
+                    val t = collectText(root).lowercase()
+                    if (t.contains("owly") && POPUP_WORDS.any { t.contains(it) }) {
+                        bounceToPin(); return
+                    }
+                }
+            }
+
+            // 3) Owly's own page inside Settings / installer (backup if a click
+            // slips through, and for pages reached without a tracked click).
+            if (pkg in GUARD_PKGS) {
+                lastGuardPkg = pkg
+                if (scanAndGuard(pkg)) return
+                if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) armRescans(pkg)
+            }
+        }
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg !in GUARD_PKGS) {
             lastGuardPkg = ""   // left the Settings/installer app — stop re-scanning
         }
 
         // NOTE: the notification shade (com.android.systemui) is intentionally NOT
-        // guarded — the user must be able to pull it down and read messages. The
-        // real tampering routes (uninstall, app-info, notification SETTINGS) all go
-        // through the Settings app, which is guarded above.
+        // guarded — the user must be able to pull it down and read messages.
 
         // --- App blocking ---
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
@@ -139,19 +155,25 @@ class BlockerService : AccessibilityService() {
     }
 
     /**
-     * True if a just-clicked node belongs to Owly: check the node's own subtree
-     * and walk up to 4 ancestors (so tapping the Owly row, its label, or its
-     * on/off toggle all count). Bounded so it stays cheap.
+     * True only if the clicked element ITSELF is Owly — its announced text, or
+     * the clicked node plus its immediate children (icon + its label). We do NOT
+     * walk up to ancestors: in a list, a row's ancestor is the whole list, which
+     * also contains the Owly row, and that would wrongly bounce a tap on any
+     * other app. Matching the clicked label keeps it precise and instant.
      */
-    private fun clickHitsOwly(source: AccessibilityNodeInfo?): Boolean {
-        var n = source
-        var up = 0
-        while (n != null && up < 4) {
-            if (collectText(n, budget = intArrayOf(120)).lowercase().contains("owly")) return true
-            n = n.parent
-            up++
+    private fun clickIsOwly(event: AccessibilityEvent): Boolean {
+        val announced = event.text?.joinToString(" ")?.lowercase() ?: ""
+        if (announced.contains("owly")) return true
+        val n = event.source ?: return false
+        val sb = StringBuilder()
+        n.text?.let { sb.append(it).append(' ') }
+        n.contentDescription?.let { sb.append(it).append(' ') }
+        for (i in 0 until n.childCount) {
+            val c = n.getChild(i) ?: continue
+            c.text?.let { sb.append(it).append(' ') }
+            c.contentDescription?.let { sb.append(it).append(' ') }
         }
-        return false
+        return sb.toString().lowercase().contains("owly")
     }
 
     /** Re-scan the just-opened guard page a few times (async lists / late load). */
@@ -164,20 +186,22 @@ class BlockerService : AccessibilityService() {
     }
 
     private fun bounceToPin() {
-        performGlobalAction(GLOBAL_ACTION_BACK)
-        performGlobalAction(GLOBAL_ACTION_HOME)
+        // Show the PIN lock on top FIRST (instant), then clear the screen behind
+        // it. No BACK step and no animation, so there is no visible delay.
         requestPin()
+        performGlobalAction(GLOBAL_ACTION_HOME)
     }
 
     /** Launches the PIN lock (debounced so it isn't opened repeatedly). */
     private fun requestPin() {
         val now = System.currentTimeMillis()
         val last = prefs().getLong("pin_prompt_at", 0L)
-        if (now - last < 1500) return
+        if (now - last < 700) return
         prefs().edit().putLong("pin_prompt_at", now).apply()
         try {
             startActivity(Intent(this, PinLockActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    or Intent.FLAG_ACTIVITY_NO_ANIMATION))
         } catch (e: Exception) {}
     }
 
@@ -227,5 +251,11 @@ class BlockerService : AccessibilityService() {
         private val ACCESS_WORDS = listOf("accessibility", "əlçatım", "əlçatan")
         // Words that mark an install/update screen — never bounce these.
         private val INSTALL_WORDS = listOf("install", "update", "yenilə", "güncəl", "quraşdır", "replace")
+        // Items that mark a launcher long-press app-shortcut popup (so we bounce
+        // the Owly popup without ever bouncing the plain home screen).
+        private val POPUP_WORDS = listOf(
+            "app info", "tətbiq haqq", "app məlumat", "tətbiq məlumat", "haqqında",
+            "uninstall", "sistemdən sil", "widget", "vidjet", "pause app", "app details"
+        )
     }
 }
