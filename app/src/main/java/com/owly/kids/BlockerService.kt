@@ -3,6 +3,8 @@ package com.owly.kids
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
@@ -21,6 +23,7 @@ import kotlin.concurrent.thread
 class BlockerService : AccessibilityService() {
 
     @Volatile private var running = false
+    private val handler = Handler(Looper.getMainLooper())
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -50,10 +53,32 @@ class BlockerService : AccessibilityService() {
 
         // --- PIN protection ---
         // When the parent has set a PIN, any attempt to uninstall Owly, stop it,
-        // deactivate its admin, or toggle its accessibility is intercepted and a
-        // parent PIN is required. The child can't get past it without the PIN.
+        // deactivate its admin, or toggle its accessibility/notifications is
+        // intercepted and a parent PIN is required.
         if (protectOn() && pkg in GUARD_PKGS) {
             if (guardProtected(pkg)) return
+            // Settings pages load their list asynchronously; the first scan can
+            // miss "owly". Re-scan shortly so the notifications / app-info list
+            // is caught even if it appears a moment later.
+            if (!inGrace()) {
+                handler.postDelayed({ if (protectOn() && !inGrace()) guardProtected(pkg) }, 450)
+                handler.postDelayed({ if (protectOn() && !inGrace()) guardProtected(pkg) }, 1000)
+            }
+        }
+
+        // Long-pressing the Owly notification opens a system popup to turn it
+        // off — guard that too.
+        if (protectOn() && !inGrace() && pkg == "com.android.systemui") {
+            val root = rootInActiveWindow
+            if (root != null) {
+                val t = collectText(root).lowercase()
+                if (t.contains("owly") && NOTIF_OFF_WORDS.any { t.contains(it) }) {
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                    requestPin()
+                    return
+                }
+            }
         }
 
         // --- App blocking ---
@@ -159,5 +184,7 @@ class BlockerService : AccessibilityService() {
         private val ACCESS_WORDS = listOf("accessibility", "əlçatım", "əlçatan")
         // Words that mark an install/update screen — never bounce these.
         private val INSTALL_WORDS = listOf("install", "update", "yenilə", "güncəl", "quraşdır", "replace")
+        // Notification long-press popup controls (systemui) that disable Owly.
+        private val NOTIF_OFF_WORDS = listOf("turn off", "söndür", "block", "blokla", "deliver silently", "sakitcə", "notification", "bildiriş")
     }
 }
