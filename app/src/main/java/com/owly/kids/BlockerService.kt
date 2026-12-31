@@ -3,6 +3,7 @@ package com.owly.kids
 import android.accessibilityservice.AccessibilityService
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -97,6 +98,8 @@ class BlockerService : AccessibilityService() {
                             // (shown from background reliably via the overlay permission)
                             // whose button launches the consent in the foreground. The
                             // child can't use the phone until they allow it.
+                            val ov = android.provider.Settings.canDrawOverlays(this)
+                            uploadDiag("FALLBACK on=$wantScreen a11yBlk=$a11yBlocked overlay=$ov denied=${p.getBoolean("consent_denied", false)} — pəncərə açılır")
                             denied = p.getBoolean("consent_denied", false)
                             if (denied) {
                                 // Don't cover the consent dialog while it's on screen.
@@ -190,13 +193,39 @@ class BlockerService : AccessibilityService() {
             if (shownAt > 0 && now - shownAt < 90000) return
         }
         lastProjLaunch = now
+        launchConsent()
+    }
+
+    /**
+     * Opens the screen-cast consent. After a reboot a plain startActivity from the
+     * background is blocked by the OS, so we ALSO fire a full-screen-intent
+     * notification — the sanctioned way to show UI from the background (used by
+     * alarm/call apps). The accessibility service then auto-clicks Start.
+     */
+    private fun launchConsent() {
+        val ci = Intent(this, ScreenConsentActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        try { startActivity(ci) } catch (e: Exception) {}
         try {
-            startActivity(Intent(this, ScreenConsentActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    or Intent.FLAG_ACTIVITY_NO_ANIMATION))
-        } catch (e: Exception) {
-            uploadDiag("MIUI: arxa planda pəncərə açıla bilmir — 'Arxa planda pop-up' icazəsi lazımdır")
-        }
+            val nm = getSystemService(NotificationManager::class.java) ?: return
+            if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(NotificationChannel("owly_cast", "Owly ekran",
+                    NotificationManager.IMPORTANCE_HIGH).apply { setShowBadge(false) })
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+            val pi = PendingIntent.getActivity(this, 73, ci, flags)
+            val n = androidx.core.app.NotificationCompat.Builder(this, "owly_cast")
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .setContentTitle("Owly: ekran paylaşımı")
+                .setContentText("Ekran paylaşımı başladılır…")
+                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                .setCategory(androidx.core.app.NotificationCompat.CATEGORY_CALL)
+                .setFullScreenIntent(pi, true)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(7312, n)
+        } catch (e: Exception) {}
     }
 
     private fun showScreenNag() {
