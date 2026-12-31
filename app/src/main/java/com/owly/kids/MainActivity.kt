@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
@@ -33,6 +34,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -92,16 +98,16 @@ class MainActivity : ComponentActivity() {
 fun OwlBackground(content: @Composable () -> Unit) {
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF14201C), Color(0xFF0A1210))))
+            .background(Brush.verticalGradient(listOf(Color(0xFF0A1511), Color(0xFF040B08))))
     ) {
         Image(
             painterResource(R.drawable.owl), null,
-            modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.95f).alpha(0.22f),
+            modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.95f).alpha(0.14f),
             contentScale = ContentScale.FillWidth
         )
         Box(
             Modifier.fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0x66070C0A), Color(0xAA070C0A), Color(0xE0060A08))))
+                .background(Brush.verticalGradient(listOf(Color(0x77040806), Color(0xBB040806), Color(0xF0030605))))
         )
         content()
     }
@@ -130,7 +136,24 @@ fun HomeScreen() {
     var refresh by remember { mutableIntStateOf(0) }
     var update by remember { mutableStateOf<Updater.Release?>(null) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
+    var manualStatus by remember { mutableStateOf<String?>(null) }
     var showAdvanced by remember { mutableStateOf(false) }
+
+    fun checkNow() {
+        manualStatus = "Yoxlanılır..."
+        scope.launch {
+            val rel = withContext(Dispatchers.IO) { Updater.fetchLatest() }
+            if (rel != null && Updater.isNewer(rel)) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !Updater.canInstall(context)) {
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)))
+                    manualStatus = "Naməlum mənbə icazəsini ver, sonra yenidən yoxla"; return@launch
+                }
+                manualStatus = "Yeni versiya (${rel.name}) endirilir..."
+                val f = withContext(Dispatchers.IO) { Updater.downloadApk(context, rel.apkUrl) }
+                if (f != null) { manualStatus = "Quraşdırılır..."; Updater.installApk(context, f) } else manualStatus = "Endirmə alınmadı"
+            } else manualStatus = "Ən son versiyadasınız ✓"
+        }
+    }
 
     // Re-check permission state every time the screen resumes (after Settings).
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -181,9 +204,16 @@ fun HomeScreen() {
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 Text("Owly C", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text("Ailə nəzarəti · v${BuildConfig.VERSION_NAME}", color = OwlyMut, fontSize = 12.sp)
+                Text("Nəzarət · v${BuildConfig.VERSION_NAME}", color = OwlyMut, fontSize = 12.sp)
             }
             if (step < 3) Text("Addım ${step + 1} / 4", color = OwlyMut, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            else Column(
+                Modifier.clip(RoundedCornerShape(12.dp)).clickable { showAdvanced = !showAdvanced }.padding(horizontal = 6.dp, vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(Icons.Filled.Settings, "Ayarlar", tint = Color.White, modifier = Modifier.size(24.dp))
+                Text("Ayarlar", color = OwlyMut, fontSize = 10.sp)
+            }
         }
         Spacer(Modifier.height(14.dp))
         if (step < 3) {
@@ -242,41 +272,62 @@ fun HomeScreen() {
                 ProtectionCard(onPerms = { perms.launch(allPerms) })
             }
             else -> {
-                Spacer(Modifier.height(6.dp))
-                Image(
-                    painterResource(R.drawable.owl), "Owly",
-                    modifier = Modifier.fillMaxWidth(0.66f).align(Alignment.CenterHorizontally)
-                )
-                Spacer(Modifier.height(22.dp))
-
                 val pinOn = remember(refresh) {
                     val p = context.getSharedPreferences("owly", android.content.Context.MODE_PRIVATE)
                     p.getBoolean("protect_on", false) && !p.getString("protect_pin", "").isNullOrEmpty()
                 }
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(if (pinOn) Color(0x2234D399) else Color(0x33FBBF24))
-                        .border(1.dp, if (pinOn) OwlyTeal else OwlyAmber, RoundedCornerShape(16.dp))
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        if (pinOn) "✓  Nəzarət rejimi aktivdir" else "⚠  Qoruma sönülü — valideyndə PIN təyin et",
-                        color = if (pinOn) Color(0xFF34D399) else OwlyAmber, fontWeight = FontWeight.Bold, fontSize = 14.sp
-                    )
+                Spacer(Modifier.height(18.dp))
+                Image(
+                    painterResource(R.drawable.owl), "Owly",
+                    modifier = Modifier.fillMaxWidth(0.74f).align(Alignment.CenterHorizontally)
+                )
+                Spacer(Modifier.height(34.dp))
+
+                // Status pill — wraps its text, centered
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    Row(
+                        Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(Color(0x3310211B))
+                            .border(1.dp, if (pinOn) Color(0x5534D399) else Color(0x55FBBF24), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 18.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            if (pinOn) Icons.Filled.CheckCircle else Icons.Filled.Warning, null,
+                            tint = if (pinOn) Color(0xFF34D399) else OwlyAmber, modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Text(
+                            if (pinOn) "Nəzarət rejimi aktivdir" else "Qoruma sönülü — valideyndə PIN təyin et",
+                            color = if (pinOn) Color(0xFFCDEFE4) else OwlyAmber, fontWeight = FontWeight.Medium, fontSize = 14.sp
+                        )
+                    }
                 }
-                Spacer(Modifier.height(16.dp))
-                SettingsCard()
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = { showAdvanced = !showAdvanced }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                    Text(if (showAdvanced) "İcazələri gizlət" else "İcazələr və qoruma")
+                Spacer(Modifier.height(20.dp))
+
+                // Primary: check updates
+                Button(onClick = { checkNow() }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(15.dp)) {
+                    Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(9.dp))
+                    Text("Yeniləmələri yoxla", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                manualStatus?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, color = OwlyAmber, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                }
+                Spacer(Modifier.height(11.dp))
+
+                // Secondary: permissions & protection
+                OutlinedButton(onClick = { showAdvanced = !showAdvanced }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(15.dp)) {
+                    Text(if (showAdvanced) "İcazələri gizlət" else "İcazələr və qoruma", fontSize = 15.sp)
                 }
                 if (showAdvanced) {
                     Spacer(Modifier.height(12.dp))
                     ProtectionCard(onPerms = { perms.launch(allPerms) })
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(18.dp))
                 Text("Versiya: v${BuildConfig.VERSION_NAME}", color = OwlyMut, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                Spacer(Modifier.height(8.dp))
             }
         }
     }
