@@ -291,6 +291,14 @@ fun ProtectionCard(onPerms: () -> Unit) {
                         "Owly C-nin təsadüfən silinməməsi üçün cihaz administratoru kimi aktiv et.")
                 context.startActivity(intent)
             }, modifier = Modifier.fillMaxWidth()) { Text("Silmə qorumasını aktiv et (Device Admin)") }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = {
+                // Overlay permission: lets the PIN lock pop up from the background.
+                val i = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))
+                try { context.startActivity(i) } catch (e: Exception) {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)))
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("PIN kilidi icazəsi (üstdə göstər)") }
         }
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
@@ -667,6 +668,9 @@ fun SettingsScreen(onLogout: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var updStatus by remember { mutableStateOf<String?>(null) }
+    var pin by remember { mutableStateOf<String?>(null) }
+    var pinDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { pin = withContext(Dispatchers.IO) { try { Api.getPin(ctx) } catch (e: Exception) { null } } }
 
     fun checkUpdate() {
         updStatus = "Yoxlanılır..."
@@ -702,6 +706,24 @@ fun SettingsScreen(onLogout: () -> Unit) {
                 Icon(Icons.Rounded.ChevronRight, null, tint = Mut, modifier = Modifier.size(20.dp))
             }
         }
+        SectionLabel("Qoruma")
+        Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
+            Row(Modifier.fillMaxWidth().clickable { pinDialog = true }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(Card2), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Security, "PIN", tint = Accent, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(13.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Silmə PIN-i", color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        if (pin.isNullOrEmpty()) "təyin edilməyib — uşaq tətbiqi silə bilər" else "aktiv ✓ — silmə və ayarlar PIN-lə qorunur",
+                        color = if (pin.isNullOrEmpty()) RedC else GreenC, fontSize = 11.sp
+                    )
+                }
+                Icon(Icons.Rounded.ChevronRight, null, tint = Mut, modifier = Modifier.size(20.dp))
+            }
+        }
+
         SectionLabel("Uşaq")
         SettingsGroup(
             listOf(
@@ -723,6 +745,46 @@ fun SettingsScreen(onLogout: () -> Unit) {
         OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) {
             Text("Çıxış", color = RedC, fontWeight = FontWeight.Bold)
         }
+    }
+
+    if (pinDialog) {
+        var input by remember { mutableStateOf(pin ?: "") }
+        AlertDialog(
+            onDismissRequest = { pinDialog = false },
+            containerColor = Color(0xFF15212E),
+            icon = { Icon(Icons.Rounded.Security, null, tint = Accent) },
+            title = { Text("Silmə / ayarlar PIN-i", color = Txt) },
+            text = {
+                Column {
+                    Text("Uşağın telefonunda Owly C-ni silmək, dayandırmaq və ya icazələri dəyişmək üçün bu PIN tələb olunacaq. Uşaq PIN-i bilmədən heç nə edə bilməz. Boş saxlasan qoruma sönür.",
+                        color = Mut, fontSize = 13.sp)
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it.filter { c -> c.isDigit() }.take(8) },
+                        singleLine = true,
+                        label = { Text("PIN (4-8 rəqəm)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Txt, unfocusedTextColor = Txt,
+                            focusedBorderColor = Accent, unfocusedBorderColor = Mut,
+                            focusedLabelColor = Accent, unfocusedLabelColor = Mut)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val p = input
+                    pinDialog = false
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { try { Api.setPin(ctx, p); true } catch (e: Exception) { false } }
+                        if (ok) { pin = p; Toast.makeText(ctx, if (p.isEmpty()) "Qoruma söndürüldü" else "PIN yadda saxlanıldı", Toast.LENGTH_SHORT).show() }
+                        else Toast.makeText(ctx, "Yadda saxlanmadı — server?", Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text(if (input.length in 4..8) "Yadda saxla" else "Qorumanı söndür", color = Accent, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { pinDialog = false }) { Text("Ləğv et", color = Mut) } }
+        )
     }
 }
 

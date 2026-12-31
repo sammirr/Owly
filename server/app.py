@@ -94,6 +94,12 @@ def init_db():
             """
         )
         c.commit()
+        # Migration: parent protection PIN (uninstall / settings lock).
+        try:
+            c.execute("ALTER TABLE parents ADD COLUMN pin TEXT DEFAULT ''")
+            c.commit()
+        except Exception:
+            pass  # column already exists
 
 
 # --------------------------- helpers ---------------------------
@@ -162,6 +168,9 @@ class BlockedReq(BaseModel):
 class RenameReq(BaseModel):
     name: str
 
+class PinReq(BaseModel):
+    pin: str
+
 
 def _store_blob(child_id: int, kind: str, items: list):
     with closing(db()) as c:
@@ -223,6 +232,40 @@ def pair_new(authorization: str = Header(None)):
             )
             c.commit()
     return {"code": code, "expires_in": 0}
+
+
+def _parent_pin(parent: sqlite3.Row) -> str:
+    try:
+        return parent["pin"] or ""
+    except (IndexError, KeyError):
+        return ""
+
+
+@app.post("/parent/pin")
+def parent_set_pin(body: PinReq, authorization: str = Header(None)):
+    """Sets the protection PIN (digits only). Empty string disables protection."""
+    parent = parent_by_token(authorization)
+    pin = "".join(ch for ch in body.pin if ch.isdigit())[:8]
+    with closing(db()) as c:
+        c.execute("UPDATE parents SET pin=? WHERE id=?", (pin, parent["id"]))
+        c.commit()
+    return {"ok": True, "pin": pin}
+
+
+@app.get("/parent/pin")
+def parent_get_pin(authorization: str = Header(None)):
+    parent = parent_by_token(authorization)
+    return {"pin": _parent_pin(parent)}
+
+
+@app.get("/child/config")
+def child_config(device_token: str):
+    """The child reads its protection PIN; protect is on when a PIN is set."""
+    child = child_by_devtoken(device_token)
+    with closing(db()) as c:
+        row = c.execute("SELECT pin FROM parents WHERE id=?", (child["parent_id"],)).fetchone()
+    pin = (row["pin"] if row and row["pin"] else "")
+    return {"pin": pin, "protect": bool(pin)}
 
 
 @app.get("/parent/children")

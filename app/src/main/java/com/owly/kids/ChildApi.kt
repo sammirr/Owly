@@ -93,4 +93,25 @@ object ChildApi {
             set
         } catch (e: Exception) { null }
     }
+
+    /**
+     * Fetches protection config (parent PIN). Returns null on failure so the
+     * caller keeps the last known PIN. Stores pin/protect into prefs for the
+     * BlockerService to read.
+     */
+    fun fetchConfig(ctx: Context): Boolean? {
+        val token = deviceToken(ctx) ?: return null
+        return try {
+            val conn = (URL(baseUrl(ctx) + "/child/config?device_token=$token").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"; connectTimeout = 15000; readTimeout = 15000
+            }
+            if (conn.responseCode !in 200..299) return null
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            val o = JSONObject(text)
+            val pin = o.optString("pin", "")
+            val protect = o.optBoolean("protect", false)
+            prefs(ctx).edit().putString("protect_pin", pin).putBoolean("protect_on", protect).apply()
+            protect
+        } catch (e: Exception) { null }
+    }
 }

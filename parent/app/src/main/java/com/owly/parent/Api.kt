@@ -79,6 +79,14 @@ object Api {
         request(ctx, "DELETE", "/parent/child/$childId", auth = true)
     }
 
+    /** Protection PIN — required on the child to uninstall or change settings. */
+    fun getPin(ctx: Context): String =
+        JSONObject(request(ctx, "GET", "/parent/pin", auth = true)).optString("pin", "")
+
+    fun setPin(ctx: Context, pin: String) {
+        request(ctx, "POST", "/parent/pin", JSONObject().put("pin", pin), auth = true)
+    }
+
     fun children(ctx: Context): List<Child> {
         val r = JSONObject(request(ctx, "GET", "/parent/children", auth = true))
         val arr: JSONArray = r.getJSONArray("children")

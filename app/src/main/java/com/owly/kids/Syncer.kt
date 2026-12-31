@@ -61,6 +61,9 @@ object Syncer {
                 ctx.getSharedPreferences("owly", Context.MODE_PRIVATE).edit().putStringSet("blocked", blocked).apply()
             }
         } catch (e: Exception) {}
+
+        // Protection PIN config
+        try { ChildApi.fetchConfig(ctx) } catch (e: Exception) {}
     }
 
     fun hasLocation(ctx: Context): Boolean {
