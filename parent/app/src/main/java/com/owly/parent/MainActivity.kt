@@ -195,11 +195,12 @@ fun MainShell(onLogout: () -> Unit) {
     var detailTab by remember { mutableStateOf("loc") }
 
     LaunchedEffect(refresh) {
-        status = "Yüklənir..."
+        if (children.isEmpty()) status = "Yüklənir..."   // only on first load, not auto-refresh
         val res = withContext(Dispatchers.IO) { try { Result.success(Api.children(ctx)) } catch (e: Exception) { Result.failure(e) } }
         res.onSuccess { list ->
             children = list; status = null
-            if (current == null) current = list.firstOrNull()
+            // Keep the selected child but refresh its object (locked / online state).
+            current = list.find { it.id == current?.id } ?: list.firstOrNull()
             val map = HashMap<Int, CStat>()
             for (c in list) {
                 val s = withContext(Dispatchers.IO) {
@@ -213,6 +214,13 @@ fun MainShell(onLogout: () -> Unit) {
             }
             stats = map
         }.onFailure { status = "Qoşulmaq alınmadı — server işləyir?" }
+    }
+    // Auto-refresh every 30s so online/offline and stats stay current on their own.
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000)
+            refresh++
+        }
     }
     LaunchedEffect(Unit) {
         val l = withContext(Dispatchers.IO) { Updater.fetchLatest() }
