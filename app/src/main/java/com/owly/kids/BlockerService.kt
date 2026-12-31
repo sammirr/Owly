@@ -23,6 +23,7 @@ import kotlin.concurrent.thread
 class BlockerService : AccessibilityService() {
 
     @Volatile private var running = false
+    @Volatile private var lastGuardPkg = ""
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onServiceConnected() {
@@ -52,11 +53,19 @@ class BlockerService : AccessibilityService() {
         if (pkg == packageName) return
 
         // --- PIN protection ---
-        // When the parent has set a PIN, the whole Settings app (and security
-        // center / installers) is locked behind the PIN. The child cannot reach
-        // app info, notifications, uninstall, accessibility or device admin.
+        // The child may use the Settings app freely. Only screens that show
+        // anything belonging to Owly (its notifications toggle, app-info,
+        // uninstall, accessibility entry, device admin, or its row in any list)
+        // are bounced and ask for the parent PIN. Self-install/update is exempt.
         if (protectOn() && !inGrace() && pkg in GUARD_PKGS) {
-            if (guardProtected(pkg)) return
+            lastGuardPkg = pkg
+            if (scanAndGuard(pkg)) return
+            // Settings lists load asynchronously and the child may scroll Owly
+            // into view later, so re-scan for a few seconds after the page opens
+            // (and content-changed events below re-scan while scrolling).
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) armRescans(pkg)
+        } else if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg !in GUARD_PKGS) {
+            lastGuardPkg = ""   // left the Settings/installer app — stop re-scanning
         }
 
         // NOTE: the notification shade (com.android.systemui) is intentionally NOT
@@ -90,19 +99,25 @@ class BlockerService : AccessibilityService() {
      * case: a self-update must still be allowed, so only an uninstall of Owly is
      * blocked there.
      */
-    private fun guardProtected(pkg: String): Boolean {
-        if (pkg.contains("packageinstaller")) {
-            val root = rootInActiveWindow ?: return false
-            val text = collectText(root).lowercase()
-            if (!text.contains("owly")) return false
-            // Never bounce an install/update screen (self-update).
-            if (INSTALL_WORDS.any { text.contains(it) } && UNINSTALL_WORDS.none { text.contains(it) }) return false
-            bounceToPin()
-            return true
-        }
-        // Settings / security center: fully locked while protected.
+    private fun scanAndGuard(pkg: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val text = collectText(root).lowercase()
+        if (!text.contains("owly")) return false
+        // A self-install/update also shows "Owly C" in the package installer;
+        // never bounce an install/update screen.
+        if (pkg.contains("packageinstaller") &&
+            INSTALL_WORDS.any { text.contains(it) } && UNINSTALL_WORDS.none { text.contains(it) }) return false
         bounceToPin()
         return true
+    }
+
+    /** Re-scan the just-opened guard page a few times (async lists / late load). */
+    private fun armRescans(pkg: String) {
+        for (d in longArrayOf(150L, 350L, 600L, 900L, 1300L, 1800L, 2400L)) {
+            handler.postDelayed({
+                if (protectOn() && !inGrace() && lastGuardPkg == pkg) scanAndGuard(pkg)
+            }, d)
+        }
     }
 
     private fun bounceToPin() {
@@ -124,8 +139,8 @@ class BlockerService : AccessibilityService() {
     }
 
     /** Collects visible text + content descriptions from a node tree (bounded). */
-    private fun collectText(node: AccessibilityNodeInfo?, depth: Int = 0, budget: IntArray = intArrayOf(400)): String {
-        if (node == null || depth > 25 || budget[0] <= 0) return ""
+    private fun collectText(node: AccessibilityNodeInfo?, depth: Int = 0, budget: IntArray = intArrayOf(1500)): String {
+        if (node == null || depth > 60 || budget[0] <= 0) return ""
         budget[0]--
         val sb = StringBuilder()
         node.text?.let { sb.append(it).append(' ') }
