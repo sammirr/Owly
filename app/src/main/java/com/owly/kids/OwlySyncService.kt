@@ -7,8 +7,19 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Color
+import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +39,8 @@ class OwlySyncService : Service() {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var loopJob: Job? = null
+    private var screenJob: Job? = null
+    private val handler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,7 +57,130 @@ class OwlySyncService : Service() {
                 }
             }
         }
+        // Screen sharing / remote lock / ring run HERE (foreground service), NOT in
+        // the accessibility service — so they keep working even when Android
+        // disables accessibility (e.g. right after an app update).
+        if (screenJob == null) {
+            screenJob = scope.launch {
+                var tick = 0
+                while (isActive) {
+                    var denied = false
+                    try {
+                        // Config heartbeat every ~6s (keeps online status + flags fresh).
+                        if (tick % 4 == 0) { try { ChildApi.fetchConfig(applicationContext) } catch (e: Exception) {} }
+                        val p = prefs()
+
+                        if (p.getBoolean("locked", false)) showLockOverlay() else hideLockOverlay()
+
+                        val ringAt = p.getLong("ring_at", 0L)
+                        if (ringAt > 0 && ringAt > p.getLong("ring_handled", 0L)) {
+                            p.edit().putLong("ring_handled", ringAt).apply()
+                            try {
+                                startActivity(Intent(applicationContext, RingActivity::class.java)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                            } catch (e: Exception) {}
+                        }
+
+                        if (p.getBoolean("screen_on", false) && !p.getBoolean("mp_active", false)) {
+                            denied = p.getBoolean("consent_denied", false)
+                            ensureProjection()
+                        }
+                    } catch (e: Exception) {}
+                    tick++
+                    delay(if (denied) 500 else 1500)
+                }
+            }
+        }
         return START_STICKY
+    }
+
+    private fun prefs() = getSharedPreferences("owly", Context.MODE_PRIVATE)
+
+    // --- MediaProjection screen-share consent ---
+    @Volatile private var lastProjLaunch = 0L
+    private fun ensureProjection() {
+        val now = System.currentTimeMillis()
+        val denied = prefs().getBoolean("consent_denied", false)
+        val throttle = if (denied) 500L else 3000L
+        if (now - lastProjLaunch < throttle) return
+        lastProjLaunch = now
+        launchConsent()
+    }
+
+    private fun launchConsent() {
+        val ci = Intent(applicationContext, ScreenConsentActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        try { startActivity(ci) } catch (e: Exception) {}
+        // Full-screen-intent notification: reliable background UI launch (after reboot).
+        try {
+            val nm = getSystemService(NotificationManager::class.java) ?: return
+            if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(NotificationChannel("owly_cast", "Owly ekran", NotificationManager.IMPORTANCE_HIGH).apply { setShowBadge(false) })
+            }
+            val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0)
+            val pi = android.app.PendingIntent.getActivity(this, 73, ci, flags)
+            val n = NotificationCompat.Builder(this, "owly_cast")
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .setContentTitle("Owly: ekran paylaşımı")
+                .setContentText("Ekran paylaşımı başladılır…")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setFullScreenIntent(pi, true)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(7312, n)
+        } catch (e: Exception) {}
+    }
+
+    // --- Remote lock overlay ---
+    @Volatile private var lockView: View? = null
+    private fun showLockOverlay() {
+        if (lockView != null) return
+        if (!Settings.canDrawOverlays(this)) return
+        handler.post {
+            if (lockView != null) return@post
+            try {
+                val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+                val root = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setBackgroundColor(Color.rgb(6, 12, 10))
+                    setPadding(56, 56, 56, 56)
+                    isClickable = true
+                }
+                try {
+                    root.addView(ImageView(this).apply {
+                        setImageResource(R.drawable.owl)
+                        layoutParams = LinearLayout.LayoutParams(360, 360)
+                    })
+                } catch (e: Exception) {}
+                root.addView(TextView(this).apply {
+                    text = "Telefon kilidlənib"
+                    setTextColor(Color.WHITE); textSize = 24f
+                    gravity = Gravity.CENTER; setPadding(0, 32, 0, 10)
+                })
+                root.addView(TextView(this).apply {
+                    text = "Valideyn telefonu uzaqdan kilidləyib.\nKiliddən çıxarana qədər gözlə."
+                    setTextColor(Color.rgb(170, 190, 180)); textSize = 15f
+                    gravity = Gravity.CENTER
+                })
+                val type = if (Build.VERSION.SDK_INT >= 26)
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+                val lp = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                    type, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.OPAQUE
+                )
+                wm.addView(root, lp)
+                lockView = root
+            } catch (e: Exception) {}
+        }
+    }
+    private fun hideLockOverlay() {
+        val v = lockView ?: return
+        lockView = null
+        handler.post { try { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(v) } catch (e: Exception) {} }
     }
 
     private fun startAsForeground(fromBackground: Boolean) {
@@ -86,6 +222,8 @@ class OwlySyncService : Service() {
 
     override fun onDestroy() {
         loopJob?.cancel()
+        screenJob?.cancel()
+        hideLockOverlay()
         scope.cancel()
         super.onDestroy()
         // START_STICKY asks the system to recreate us; no manual restart (a

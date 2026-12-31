@@ -58,7 +58,9 @@ class BlockerService : AccessibilityService() {
                 try { Thread.sleep(6000) } catch (e: InterruptedException) { break }
             }
         }
-        startScreenLoop()
+        // Screen sharing / lock / ring now run in OwlySyncService (the foreground
+        // service) so they survive accessibility being disabled after an update.
+        // startScreenLoop()  // moved out of the accessibility service
     }
 
     // --- Live screen via the accessibility screenshot API (Android 11+) ---
