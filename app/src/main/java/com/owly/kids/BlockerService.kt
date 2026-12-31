@@ -107,13 +107,35 @@ class BlockerService : AccessibilityService() {
     private fun scanAndGuard(pkg: String): Boolean {
         val root = rootInActiveWindow ?: return false
         val text = collectText(root).lowercase()
-        if (!text.contains("owly")) return false
-        // A self-install/update also shows "Owly C" in the package installer;
-        // never bounce an install/update screen.
-        if (pkg.contains("packageinstaller") &&
-            INSTALL_WORDS.any { text.contains(it) } && UNINSTALL_WORDS.none { text.contains(it) }) return false
-        bounceToPin()
-        return true
+        val owly = countOf(text, "owly")
+        if (owly == 0) return false
+
+        // Package installer: bounce an uninstall of Owly, allow self-update.
+        if (pkg.contains("packageinstaller")) {
+            if (INSTALL_WORDS.any { text.contains(it) } && UNINSTALL_WORDS.none { text.contains(it) }) return false
+            bounceToPin(); return true
+        }
+
+        // In Settings, a list that merely shows "Owly C" as one row (Apps list,
+        // recent apps, the notifications list) must NOT bounce — the child can
+        // browse freely. Only Owly's OWN detail screen is bounced: the app-info /
+        // notification / accessibility / device-admin page, recognised by a
+        // tamper action (uninstall, force-stop, deactivate, accessibility toggle)
+        // or by the app name repeating (title + buttons/toggles) on that page.
+        val tamper = (UNINSTALL_WORDS + FORCESTOP_WORDS + DEACTIVATE_WORDS + ACCESS_WORDS)
+            .any { text.contains(it) }
+        if (tamper || owly >= 2) { bounceToPin(); return true }
+        return false
+    }
+
+    private fun countOf(haystack: String, needle: String): Int {
+        var i = 0; var n = 0
+        while (true) {
+            val j = haystack.indexOf(needle, i)
+            if (j < 0) break
+            n++; i = j + needle.length
+        }
+        return n
     }
 
     /**
