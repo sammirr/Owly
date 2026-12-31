@@ -783,11 +783,14 @@ fun AppsPane(c: Api.Child) {
     var limits by remember(c.id) { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var loading by remember(c.id) { mutableStateOf(true) }
     LaunchedEffect(c.id) {
+        // Apps + blocked load independently of limits, so an old backend that
+        // lacks the limits endpoint doesn't wipe the whole app list.
         val r = withContext(Dispatchers.IO) {
-            try { Triple(Api.apps(ctx, c.id), Api.blocked(ctx, c.id), Api.getLimits(ctx, c.id)) }
-            catch (e: Exception) { Triple(emptyList<Api.AppRec>(), emptySet<String>(), emptyMap<String, Int>()) }
+            try { Pair(Api.apps(ctx, c.id), Api.blocked(ctx, c.id)) }
+            catch (e: Exception) { Pair(emptyList<Api.AppRec>(), emptySet<String>()) }
         }
-        apps = r.first; blocked = r.second; limits = r.third; loading = false
+        apps = r.first; blocked = r.second; loading = false
+        limits = withContext(Dispatchers.IO) { try { Api.getLimits(ctx, c.id) } catch (e: Exception) { emptyMap() } }
     }
 
     fun toggle(app: Api.AppRec, checked: Boolean) {
