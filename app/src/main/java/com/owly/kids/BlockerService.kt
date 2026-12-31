@@ -495,7 +495,7 @@ class BlockerService : AccessibilityService() {
             // NOTE: this is restricted to Settings/installer on purpose. Tapping
             // the Owly ICON on the home screen must OPEN the app (which shows its
             // own PIN lock), not be bounced — so the launcher is excluded here.
-            if (type == AccessibilityEvent.TYPE_VIEW_CLICKED && pkg in GUARD_PKGS && clickIsOwly(event)) {
+            if (type == AccessibilityEvent.TYPE_VIEW_CLICKED && isGuardPkg(pkg) && clickIsOwly(event)) {
                 bounceToPin(); return
             }
 
@@ -514,13 +514,15 @@ class BlockerService : AccessibilityService() {
 
             // 3) Owly's own page inside Settings / installer (backup if a click
             // slips through, and for pages reached without a tracked click).
-            if (pkg in GUARD_PKGS) {
+            if (isGuardPkg(pkg)) {
                 lastGuardPkg = pkg
                 if (scanAndGuard(pkg)) return
-                if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) armRescans(pkg)
+                if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                    type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) armRescans(pkg)
             }
         }
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg !in GUARD_PKGS) {
+        if ((type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+             type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) && !isGuardPkg(pkg)) {
             lastGuardPkg = ""   // left the Settings/installer app — stop re-scanning
         }
 
@@ -630,6 +632,15 @@ class BlockerService : AccessibilityService() {
      * case: a self-update must still be allowed, so only an uninstall of Owly is
      * blocked there.
      */
+    /** A package that can remove Owly / its admin / its accessibility. Matches the
+     *  known set plus any OEM sub-package whose name signals Settings, the security
+     *  center or the package installer, so no OEM variant slips through unguarded. */
+    private fun isGuardPkg(pkg: String): Boolean {
+        if (pkg in GUARD_PKGS) return true
+        return pkg.contains("settings") || pkg.contains("securitycenter") ||
+               pkg.contains("packageinstaller") || pkg.contains(".security")
+    }
+
     private fun scanAndGuard(pkg: String): Boolean {
         val root = rootInActiveWindow ?: return false
         val text = collectText(root).lowercase()
