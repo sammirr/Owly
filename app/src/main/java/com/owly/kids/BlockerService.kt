@@ -113,16 +113,45 @@ class BlockerService : AccessibilityService() {
                             soft.recycle()
                             thread { try { ChildApi.sendScreen(this@BlockerService, b64) } catch (e: Exception) {} }
                         }
-                    } catch (e: Exception) { /* drop this frame */ }
+                        else uploadDiag("WRAP NULL — hardwareBuffer unsupported")
+                    } catch (e: Exception) { uploadDiag("CONV EXC: ${e.javaClass.simpleName}") }
                     finally { shotInFlight = false }
                 }
                 override fun onFailure(errorCode: Int) {
-                    // Blocked on this OEM (MIUI/vivo) or rate-limited — just skip;
-                    // MediaProjection remains the fallback where it was granted.
+                    // Surface the reason in the parent's live view so we can see it.
+                    uploadDiag("takeScreenshot FAIL code=$errorCode")
                     shotInFlight = false
                 }
             })
-        } catch (e: Exception) { shotInFlight = false }
+        } catch (e: Exception) { uploadDiag("CALL EXC: ${e.javaClass.simpleName}"); shotInFlight = false }
+    }
+
+    /**
+     * DIAGNOSTIC: renders a small image with a message and uploads it as a screen
+     * frame, so a capture failure shows up as readable text in the parent's live
+     * view. Throttled so it doesn't flood. Remove once live screen is confirmed.
+     */
+    @Volatile private var lastDiagAt = 0L
+    private fun uploadDiag(msg: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastDiagAt < 3000) return
+        lastDiagAt = now
+        try {
+            val bmp = Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            c.drawColor(android.graphics.Color.rgb(18, 24, 32))
+            val p = android.graphics.Paint().apply {
+                color = android.graphics.Color.rgb(255, 210, 60); textSize = 22f; isAntiAlias = true
+            }
+            c.drawText("OWLY SCREEN DIAG", 16f, 48f, p)
+            var y = 92f
+            for (line in msg.chunked(24)) { c.drawText(line, 16f, y, p); y += 30f }
+            val bos = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 60, bos)
+            bmp.recycle()
+            val b64 = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+            thread { try { ChildApi.sendScreen(this, b64) } catch (e: Exception) {} }
+        } catch (e: Exception) {}
     }
 
     private fun scaleDown(b: Bitmap, maxW: Int): Bitmap {
