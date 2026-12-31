@@ -63,6 +63,9 @@ class ScreenCaptureService : Service() {
     private fun startProjection(code: Int, data: Intent) {
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = mpm.getMediaProjection(code, data)
+        // Tell BlockerService's accessibility-screenshot loop to stand down while
+        // MediaProjection is actively capturing, so frames aren't uploaded twice.
+        getSharedPreferences("owly", Context.MODE_PRIVATE).edit().putBoolean("mp_active", true).apply()
 
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
@@ -155,6 +158,9 @@ class ScreenCaptureService : Service() {
 
     override fun onDestroy() {
         running = false
+        // Release the lock so the accessibility-screenshot loop can take over
+        // (e.g. after a reboot, when this projection no longer exists).
+        try { getSharedPreferences("owly", Context.MODE_PRIVATE).edit().putBoolean("mp_active", false).apply() } catch (e: Exception) {}
         try { vdisplay?.release() } catch (e: Exception) {}
         try { reader?.close() } catch (e: Exception) {}
         try { projection?.stop() } catch (e: Exception) {}

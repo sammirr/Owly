@@ -1,13 +1,21 @@
 package com.owly.kids
 
 import android.accessibilityservice.AccessibilityService
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.Toast
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
+import androidx.core.app.NotificationCompat
 import kotlin.concurrent.thread
 
 /**
@@ -30,6 +38,9 @@ class BlockerService : AccessibilityService() {
         super.onServiceConnected()
         if (running) return   // onServiceConnected can fire more than once; don't leak threads
         running = true
+        // A reboot kills MediaProjection but may leave mp_active stale-true; clear
+        // it so the accessibility-screenshot loop isn't suppressed forever.
+        getSharedPreferences("owly", Context.MODE_PRIVATE).edit().putBoolean("mp_active", false).apply()
         thread(name = "owly-block-refresh") {
             while (running) {
                 try {
@@ -45,6 +56,72 @@ class BlockerService : AccessibilityService() {
                 try { Thread.sleep(15000) } catch (e: InterruptedException) { break }
             }
         }
+        startScreenLoop()
+    }
+
+    // --- Live screen via the accessibility screenshot API (Android 11+) ---
+    // Unlike MediaProjection, this needs NO per-session user consent, so it keeps
+    // working automatically after the child reboots the phone (the accessibility
+    // service reconnects on boot on its own). MediaProjection stays as a fallback
+    // for OEMs (MIUI/vivo) that block the accessibility screenshot: while its
+    // service is running ("mp_active") this loop stands down to avoid double
+    // frames; after a reboot that service is gone, so this takes over.
+    private val screenExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var shotInFlight = false
+
+    private fun startScreenLoop() {
+        thread(name = "owly-screen") {
+            while (running) {
+                try {
+                    val p = prefs()
+                    val wantScreen = p.getBoolean("screen_on", false)
+                    val mpActive = p.getBoolean("mp_active", false)
+                    if (wantScreen && !mpActive && !shotInFlight && Build.VERSION.SDK_INT >= 30) {
+                        captureViaAccessibility()
+                    }
+                } catch (e: Exception) { /* ignore and retry next tick */ }
+                try { Thread.sleep(2000) } catch (e: InterruptedException) { break }
+            }
+        }
+    }
+
+    @androidx.annotation.RequiresApi(30)
+    private fun captureViaAccessibility() {
+        shotInFlight = true
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, screenExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(result: ScreenshotResult) {
+                    try {
+                        val hb = result.hardwareBuffer
+                        val hw = Bitmap.wrapHardwareBuffer(hb, result.colorSpace)
+                        val soft = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                        hb.close()
+                        hw?.recycle()
+                        if (soft != null) {
+                            val scaled = scaleDown(soft, 420)
+                            val bos = ByteArrayOutputStream()
+                            scaled.compress(Bitmap.CompressFormat.JPEG, 40, bos)
+                            val b64 = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+                            if (scaled !== soft) scaled.recycle()
+                            soft.recycle()
+                            thread { try { ChildApi.sendScreen(this@BlockerService, b64) } catch (e: Exception) {} }
+                        }
+                    } catch (e: Exception) { /* drop this frame */ }
+                    finally { shotInFlight = false }
+                }
+                override fun onFailure(errorCode: Int) {
+                    // Blocked on this OEM (MIUI/vivo) or rate-limited — just skip;
+                    // MediaProjection remains the fallback where it was granted.
+                    shotInFlight = false
+                }
+            })
+        } catch (e: Exception) { shotInFlight = false }
+    }
+
+    private fun scaleDown(b: Bitmap, maxW: Int): Bitmap {
+        if (b.width <= maxW) return b
+        val r = maxW.toFloat() / b.width
+        return Bitmap.createScaledBitmap(b, maxW, (b.height * r).toInt().coerceAtLeast(1), true)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -103,8 +180,31 @@ class BlockerService : AccessibilityService() {
         if (pkg.contains("launcher") || pkg == "com.android.systemui") return
         if (blockedSet().contains(pkg)) {
             performGlobalAction(GLOBAL_ACTION_HOME)
-            Toast.makeText(this, "Bu tətbiq Owly tərəfindən bloklanıb", Toast.LENGTH_SHORT).show()
+            notifyBlocked()
         }
+    }
+
+    /** Heads-up notification shown when the child opens a blocked app. */
+    private fun notifyBlocked() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(
+                    "owly_block", "Bloklama", NotificationManager.IMPORTANCE_HIGH
+                ).apply { description = "Bloklanmış tətbiq açılanda bildiriş" }
+                nm.createNotificationChannel(ch)
+            }
+            val n = NotificationCompat.Builder(this, "owly_block")
+                .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+                .setContentTitle("Owly C 🦉")
+                .setContentText("Bu tətbiq valideyn tərəfindən bağlanıb 🔒")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setAutoCancel(true)
+                .setTimeoutAfter(5000)
+                .build()
+            nm.notify(7001, n)
+        } catch (e: Exception) { /* notifications may be denied */ }
     }
 
     private fun prefs() = getSharedPreferences("owly", Context.MODE_PRIVATE)
