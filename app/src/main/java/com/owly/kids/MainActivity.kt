@@ -81,7 +81,6 @@ fun HomeScreen() {
 
     var refresh by remember { mutableIntStateOf(0) }
     var hasAccess by remember { mutableStateOf(false) }
-    var usage by remember { mutableStateOf<List<AppUsage>>(emptyList()) }
     var bound by remember { mutableStateOf(ChildApi.isBound(context)) }
 
     var update by remember { mutableStateOf<Updater.Release?>(null) }
@@ -100,7 +99,6 @@ fun HomeScreen() {
 
     LaunchedEffect(refresh) {
         hasAccess = UsageRepository.hasUsageAccess(context)
-        usage = if (hasAccess) UsageRepository.todayUsage(context) else emptyList()
     }
     LaunchedEffect(Unit) {
         val latest = withContext(Dispatchers.IO) { Updater.fetchLatest() }
@@ -147,25 +145,15 @@ fun HomeScreen() {
             Spacer(Modifier.height(16.dp))
         }
 
+        // Screen-time usage is collected in the background and shown to the PARENT.
+        // The child only needs to grant "Usage access" if it isn't granted yet.
         if (!hasAccess) {
             PermissionCard(
                 onOpenSettings = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
                 onRefresh = { refresh++ }
             )
-        } else {
-            TotalCard(UsageRepository.totalScreenMillis(usage))
-            Spacer(Modifier.height(14.dp))
-            Button(onClick = { refresh++ }) { Text("Yenilə") }
-            Spacer(Modifier.height(14.dp))
-            if (usage.isEmpty()) {
-                Text("Bu gün üçün istifadə məlumatı yoxdur.", color = OwlyMut)
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.heightIn(max = 400.dp)) {
-                    items(usage) { app -> UsageRow(app) }
-                }
-            }
+            Spacer(Modifier.height(16.dp))
         }
-        Spacer(Modifier.height(16.dp))
         SettingsCard()
     }
 }
