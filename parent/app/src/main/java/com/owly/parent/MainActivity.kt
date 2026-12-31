@@ -349,13 +349,22 @@ fun HomeScreen(
     onRename: (Api.Child, String) -> Unit, onDelete: (Api.Child) -> Unit, onUpdate: () -> Unit
 ) {
     val sel = current ?: children.firstOrNull()
+    val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-        // Header: owl + title ... "+ Uşaq əlavə et" pill
+        // Header: owl + "Owly" ... bell ... "+ Uşaq" pill
         Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Image(painterResource(R.drawable.owl), null, modifier = Modifier.size(34.dp))
             Spacer(Modifier.width(10.dp))
-            Text("Owly P", color = Txt, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text("Owly", color = Txt, fontSize = 23.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.size(38.dp).clip(CircleShape).background(Card2)
+                    .clickable { Toast.makeText(ctx, "Bildirişlər tezliklə", Toast.LENGTH_SHORT).show() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Notifications, "Bildirişlər", tint = Mut, modifier = Modifier.size(19.dp))
+            }
+            Spacer(Modifier.width(10.dp))
             Row(
                 Modifier.clip(RoundedCornerShape(999.dp))
                     .background(Color(0xFF123A33)).clickable { onPair() }
@@ -364,7 +373,7 @@ fun HomeScreen(
             ) {
                 Icon(Icons.Rounded.Add, null, tint = Accent, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(5.dp))
-                Text("Uşaq əlavə et", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("Uşaq", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
 
