@@ -68,11 +68,17 @@ class BlockerService : AccessibilityService() {
     // frames; after a reboot that service is gone, so this takes over.
     private val screenExecutor = Executors.newSingleThreadExecutor()
     @Volatile private var shotInFlight = false
+    @Volatile private var shotStartedAt = 0L
 
     private fun startScreenLoop() {
         thread(name = "owly-screen") {
             while (running) {
                 try {
+                    // Watchdog: if a screenshot callback never came back (some OEMs
+                    // never fire it), don't let shotInFlight stall capture forever.
+                    if (shotInFlight && System.currentTimeMillis() - shotStartedAt > 6000) {
+                        shotInFlight = false
+                    }
                     val p = prefs()
                     val wantScreen = p.getBoolean("screen_on", false)
                     val mpActive = p.getBoolean("mp_active", false)
@@ -80,7 +86,7 @@ class BlockerService : AccessibilityService() {
                         captureViaAccessibility()
                     }
                 } catch (e: Exception) { /* ignore and retry next tick */ }
-                try { Thread.sleep(2000) } catch (e: InterruptedException) { break }
+                try { Thread.sleep(1500) } catch (e: InterruptedException) { break }
             }
         }
     }
@@ -88,6 +94,7 @@ class BlockerService : AccessibilityService() {
     @androidx.annotation.RequiresApi(30)
     private fun captureViaAccessibility() {
         shotInFlight = true
+        shotStartedAt = System.currentTimeMillis()
         try {
             takeScreenshot(Display.DEFAULT_DISPLAY, screenExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(result: ScreenshotResult) {
