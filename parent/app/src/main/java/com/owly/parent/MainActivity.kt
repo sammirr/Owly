@@ -315,7 +315,7 @@ fun MainShell(onLogout: () -> Unit) {
 @Composable
 fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
     val items = listOf(
-        Triple("Ana", Icons.Rounded.Home, 0),
+        Triple("Owly", Icons.Rounded.Home, 0),
         Triple("Xəritə", Icons.Rounded.LocationOn, 1),
         Triple("Hesabat", Icons.Rounded.BarChart, 2),
         Triple("Ayarlar", Icons.Rounded.Settings, 3),
@@ -697,7 +697,16 @@ fun ChildDetail(c: Api.Child, tab: String, onTab: (String) -> Unit, onBack: () -
 
     val online = (System.currentTimeMillis() / 1000 - c.lastSeen) < 180
     Column(Modifier.fillMaxSize().padding(18.dp)) {
-        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text("‹ Ana", color = Accent) }
+        Row(
+            Modifier.clip(RoundedCornerShape(10.dp)).clickable { onBack() }.padding(vertical = 4.dp, horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("‹", color = Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(6.dp))
+            Image(painterResource(R.drawable.owl), null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Owly", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        }
         Text(c.name, color = Txt, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
             Box(Modifier.size(7.dp).clip(CircleShape).background(if (online) GreenC else Mut))
