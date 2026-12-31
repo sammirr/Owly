@@ -16,6 +16,7 @@ import android.content.pm.PackageManager
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
@@ -91,16 +92,16 @@ class MainActivity : ComponentActivity() {
 fun OwlBackground(content: @Composable () -> Unit) {
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF223330), Color(0xFF101A17))))
+            .background(Brush.verticalGradient(listOf(Color(0xFF14201C), Color(0xFF0A1210))))
     ) {
         Image(
             painterResource(R.drawable.owl), null,
-            modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.98f).alpha(0.40f),
+            modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.95f).alpha(0.22f),
             contentScale = ContentScale.FillWidth
         )
         Box(
             Modifier.fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0x55101614), Color(0x99101614), Color(0xCC0D1211))))
+                .background(Brush.verticalGradient(listOf(Color(0x66070C0A), Color(0xAA070C0A), Color(0xE0060A08))))
         )
         content()
     }
@@ -241,8 +242,30 @@ fun HomeScreen() {
                 ProtectionCard(onPerms = { perms.launch(allPerms) })
             }
             else -> {
-                StepHeader("🎉", "Hər şey hazırdır!", "Owly C aktivdir və valideynə qoşuludur. Bu ekranı bağlaya bilərsən.")
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(6.dp))
+                Image(
+                    painterResource(R.drawable.owl), "Owly",
+                    modifier = Modifier.fillMaxWidth(0.66f).align(Alignment.CenterHorizontally)
+                )
+                Spacer(Modifier.height(22.dp))
+
+                val pinOn = remember(refresh) {
+                    val p = context.getSharedPreferences("owly", android.content.Context.MODE_PRIVATE)
+                    p.getBoolean("protect_on", false) && !p.getString("protect_pin", "").isNullOrEmpty()
+                }
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(if (pinOn) Color(0x2234D399) else Color(0x33FBBF24))
+                        .border(1.dp, if (pinOn) OwlyTeal else OwlyAmber, RoundedCornerShape(16.dp))
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (pinOn) "✓  Nəzarət rejimi aktivdir" else "⚠  Qoruma sönülü — valideyndə PIN təyin et",
+                        color = if (pinOn) Color(0xFF34D399) else OwlyAmber, fontWeight = FontWeight.Bold, fontSize = 14.sp
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
                 SettingsCard()
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(onClick = { showAdvanced = !showAdvanced }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
@@ -252,6 +275,8 @@ fun HomeScreen() {
                     Spacer(Modifier.height(12.dp))
                     ProtectionCard(onPerms = { perms.launch(allPerms) })
                 }
+                Spacer(Modifier.height(16.dp))
+                Text("Versiya: v${BuildConfig.VERSION_NAME}", color = OwlyMut, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
     }

@@ -106,16 +106,16 @@ class MainActivity : ComponentActivity() {
 fun OwlBackground(content: @Composable () -> Unit) {
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF223330), Color(0xFF101A17))))
+            .background(Brush.verticalGradient(listOf(Color(0xFF14201C), Color(0xFF0A1210))))
     ) {
         Image(
             painterResource(R.drawable.owl), null,
-            modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.98f).alpha(0.40f),
+            modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.95f).alpha(0.22f),
             contentScale = ContentScale.FillWidth
         )
         Box(
             Modifier.fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0x55101614), Color(0x99101614), Color(0xCC0D1211))))
+                .background(Brush.verticalGradient(listOf(Color(0x66070C0A), Color(0xAA070C0A), Color(0xE0060A08))))
         )
         content()
     }
