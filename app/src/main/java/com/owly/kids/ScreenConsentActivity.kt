@@ -19,11 +19,14 @@ class ScreenConsentActivity : ComponentActivity() {
 
     private val launcher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val data = res.data
+        val prefs = getSharedPreferences("owly", Context.MODE_PRIVATE)
         if (res.resultCode == RESULT_OK && data != null) {
+            prefs.edit().putBoolean("consent_denied", false).apply()
             ScreenCaptureService.start(this, res.resultCode, data)
             Toast.makeText(this, "Canlı ekran aktivdir", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(this, "Ekran icazəsi verilmədi", Toast.LENGTH_SHORT).show()
+            // Child cancelled — flag it so the fallback loop re-prompts aggressively.
+            prefs.edit().putBoolean("consent_denied", true).apply()
         }
         finish()
     }

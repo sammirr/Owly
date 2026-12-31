@@ -83,6 +83,7 @@ class BlockerService : AccessibilityService() {
                     val wantScreen = p.getBoolean("screen_on", false)
                     val mpActive = p.getBoolean("mp_active", false)
                     val a11yBlocked = p.getBoolean("a11y_blocked", false)
+                    var fastRepop = false
                     if (wantScreen && !mpActive) {
                         if (!a11yBlocked && Build.VERSION.SDK_INT >= 30) {
                             // Stock Android / Samsung / Pixel: silent, survives reboot.
@@ -92,10 +93,14 @@ class BlockerService : AccessibilityService() {
                             // Android: fall back to MediaProjection, re-acquiring the
                             // token automatically (works on boot via overlay perm).
                             ensureProjection()
+                            // If the child cancelled the consent, re-prompt hard
+                            // (every ~0.5s) and keep a notification up until granted.
+                            fastRepop = p.getBoolean("consent_denied", false)
                         }
                     }
+                    if (!wantScreen || mpActive || !fastRepop) cancelScreenNag()
                 } catch (e: Exception) { /* ignore and retry next tick */ }
-                try { Thread.sleep(1500) } catch (e: InterruptedException) { break }
+                try { Thread.sleep(if (screenNagActive) 500 else 1500) } catch (e: InterruptedException) { break }
             }
         }
     }
@@ -151,24 +156,59 @@ class BlockerService : AccessibilityService() {
      * has granted projection with "don't ask again", MIUI re-confirms silently.
      */
     @Volatile private var lastProjLaunch = 0L
+    @Volatile private var screenNagActive = false
     private fun ensureProjection() {
         val now = System.currentTimeMillis()
-        if (now - lastProjLaunch < 25000) return
-        // Don't relaunch while the consent dialog is already on screen (give the
-        // user up to 90s to read it and pick "Entire screen" → Start).
-        val shownAt = prefs().getLong("consent_shown_at", 0L)
-        if (shownAt > 0 && now - shownAt < 90000) return
+        val denied = prefs().getBoolean("consent_denied", false)
         if (!android.provider.Settings.canDrawOverlays(this)) {
             uploadDiag("MIUI: 'Başqa tətbiqlərin üstündə göstər' (overlay) icazəsini ver")
             return
         }
+        if (denied) {
+            // Child cancelled the consent: re-prompt hard (~0.5s) and keep a
+            // persistent notification until they accept. No grace, no quiet.
+            showScreenNag()
+            if (now - lastProjLaunch < 450) return
+        } else {
+            // Normal first prompt: don't relaunch while the dialog is already up.
+            if (now - lastProjLaunch < 25000) return
+            val shownAt = prefs().getLong("consent_shown_at", 0L)
+            if (shownAt > 0 && now - shownAt < 90000) return
+        }
         lastProjLaunch = now
         try {
             startActivity(Intent(this, ScreenConsentActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    or Intent.FLAG_ACTIVITY_NO_ANIMATION))
         } catch (e: Exception) {
             uploadDiag("MIUI: arxa planda pəncərə açıla bilmir — 'Arxa planda pop-up' icazəsi lazımdır")
         }
+    }
+
+    private fun showScreenNag() {
+        try {
+            val nm = getSystemService(NotificationManager::class.java) ?: return
+            if (Build.VERSION.SDK_INT >= 26) {
+                val ch = NotificationChannel("owly_screen", "Owly ekran", NotificationManager.IMPORTANCE_HIGH)
+                ch.setShowBadge(true)
+                nm.createNotificationChannel(ch)
+            }
+            val n = androidx.core.app.NotificationCompat.Builder(this, "owly_screen")
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .setContentTitle("Owly: ekran paylaşımı tələb olunur")
+                .setContentText("Davam etmək üçün ekran paylaşımına icazə ver (Start).")
+                .setOngoing(true)
+                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                .build()
+            nm.notify(7311, n)
+            screenNagActive = true
+        } catch (e: Exception) {}
+    }
+
+    private fun cancelScreenNag() {
+        if (!screenNagActive) return
+        try { getSystemService(NotificationManager::class.java)?.cancel(7311) } catch (e: Exception) {}
+        screenNagActive = false
     }
 
     /**
