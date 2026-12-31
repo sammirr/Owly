@@ -294,6 +294,10 @@ def child_config(device_token: str):
     child = child_by_devtoken(device_token)
     with closing(db()) as c:
         row = c.execute("SELECT pin FROM parents WHERE id=?", (child["parent_id"],)).fetchone()
+        # The child polls this every few seconds, so use it as the heartbeat that
+        # keeps the online/offline status fresh (incl. right after a reconnect).
+        c.execute("UPDATE children SET last_seen=? WHERE id=?", (int(time.time()), child["id"]))
+        c.commit()
     pin = (row["pin"] if row and row["pin"] else "")
     def col(name, default):
         try:
