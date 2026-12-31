@@ -52,18 +52,11 @@ class BlockerService : AccessibilityService() {
         if (pkg == packageName) return
 
         // --- PIN protection ---
-        // When the parent has set a PIN, any attempt to uninstall Owly, stop it,
-        // deactivate its admin, or toggle its accessibility/notifications is
-        // intercepted and a parent PIN is required.
-        if (protectOn() && pkg in GUARD_PKGS) {
+        // When the parent has set a PIN, the whole Settings app (and security
+        // center / installers) is locked behind the PIN. The child cannot reach
+        // app info, notifications, uninstall, accessibility or device admin.
+        if (protectOn() && !inGrace() && pkg in GUARD_PKGS) {
             if (guardProtected(pkg)) return
-            // Settings pages load their list asynchronously; the first scan can
-            // miss "owly". Re-scan shortly so the notifications / app-info list
-            // is caught even if it appears a moment later.
-            if (!inGrace()) {
-                handler.postDelayed({ if (protectOn() && !inGrace()) guardProtected(pkg) }, 450)
-                handler.postDelayed({ if (protectOn() && !inGrace()) guardProtected(pkg) }, 1000)
-            }
         }
 
         // NOTE: the notification shade (com.android.systemui) is intentionally NOT
@@ -91,29 +84,31 @@ class BlockerService : AccessibilityService() {
     private fun inGrace(): Boolean = prefs().getLong("protect_grace_until", 0L) > System.currentTimeMillis()
 
     /**
-     * If the current window tries to remove or disable Owly (uninstall, force-stop,
-     * deactivate admin, or turn off its accessibility), bounce out and ask for the
-     * parent PIN. The App-info page's permission toggles are also gated once a PIN
-     * is set (the parent enters the PIN to make changes; the child can't).
-     * Install/update screens are never bounced.
+     * While protected (and outside the grace window), bounce the Settings app and
+     * security center entirely so the child can't reach app info, notifications,
+     * uninstall, accessibility or device admin. The package installer is a special
+     * case: a self-update must still be allowed, so only an uninstall of Owly is
+     * blocked there.
      */
     private fun guardProtected(pkg: String): Boolean {
-        if (inGrace()) return false
-        val root = rootInActiveWindow ?: return false
-        val text = collectText(root).lowercase()
-        if (!text.contains("owly")) return false
+        if (pkg.contains("packageinstaller")) {
+            val root = rootInActiveWindow ?: return false
+            val text = collectText(root).lowercase()
+            if (!text.contains("owly")) return false
+            // Never bounce an install/update screen (self-update).
+            if (INSTALL_WORDS.any { text.contains(it) } && UNINSTALL_WORDS.none { text.contains(it) }) return false
+            bounceToPin()
+            return true
+        }
+        // Settings / security center: fully locked while protected.
+        bounceToPin()
+        return true
+    }
 
-        // A self-UPDATE also runs in the package installer and shows "Owly C";
-        // never bounce an install/update screen.
-        if (INSTALL_WORDS.any { text.contains(it) } && UNINSTALL_WORDS.none { text.contains(it) }) return false
-
-        // Any other Settings/installer screen that mentions Owly is a tampering
-        // gateway — app info, notifications, uninstall, force-stop, device admin,
-        // accessibility, or the apps list. Bounce it and demand the parent PIN.
+    private fun bounceToPin() {
         performGlobalAction(GLOBAL_ACTION_BACK)
         performGlobalAction(GLOBAL_ACTION_HOME)
         requestPin()
-        return true
     }
 
     /** Launches the PIN lock (debounced so it isn't opened repeatedly). */
