@@ -87,12 +87,17 @@ class ScreenCaptureService : Service() {
 
         running = true
         thread(name = "owly-screen-upload") {
+            var tick = 0
             while (running) {
                 try {
+                    // Refresh the screen_on flag every ~4.5s so the parent can start
+                    // viewing within a few seconds (instead of waiting for the 15s loop).
+                    if (tick % 3 == 0) { try { ChildApi.fetchConfig(this) } catch (e: Exception) {} }
                     if (ChildApi.screenRequested(this)) {
                         grabFrame()?.let { ChildApi.sendScreen(this, it) }
                     }
                 } catch (e: Exception) {}
+                tick++
                 try { Thread.sleep(1500) } catch (e: InterruptedException) { break }
             }
         }
