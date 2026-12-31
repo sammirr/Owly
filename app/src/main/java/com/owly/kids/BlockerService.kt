@@ -294,6 +294,52 @@ class BlockerService : AccessibilityService() {
     }
 
     /**
+     * FlashGet-style silent consent: when the system MediaProjection dialog
+     * ("Start recording or casting with Owly C?") is on screen, the accessibility
+     * service clicks its Start button itself — so screen sharing resumes with no
+     * human tap, even after a reboot, on OEMs (Xiaomi) that block the silent
+     * accessibility screenshot API. Only fires while we actually want the screen.
+     */
+    @Volatile private var lastCastAccept = 0L
+    private fun maybeAutoAcceptCast() {
+        val now = System.currentTimeMillis()
+        if (now - lastCastAccept < 700) return
+        val p = prefs()
+        if (!p.getBoolean("screen_on", false) || p.getBoolean("mp_active", false)) return
+        val root = rootInActiveWindow ?: return
+        val text = collectText(root).lowercase()
+        // Confirm it's the screen-cast consent dialog (not some other window).
+        val isCastDialog = (text.contains("owly")) &&
+            (text.contains("cast") || text.contains("record") || text.contains("yayım") ||
+             text.contains("ekranı") || text.contains("çəkil") || text.contains("screen"))
+        if (!isCastDialog) return
+        if (clickFirstWithText(root, START_WORDS)) {
+            lastCastAccept = now
+            prefs().edit().putBoolean("consent_denied", false).apply()
+            hideConsentOverlay()
+        }
+    }
+
+    /** Find a node whose text/desc matches one of [words] and click it (or its
+     *  nearest clickable ancestor). Skips cancel/deny buttons by matching words. */
+    private fun clickFirstWithText(node: AccessibilityNodeInfo?, words: List<String>, depth: Int = 0): Boolean {
+        if (node == null || depth > 40) return false
+        val t = ((node.text?.toString() ?: "") + " " + (node.contentDescription?.toString() ?: "")).lowercase().trim()
+        if (t.isNotEmpty() && words.any { t == it || t.startsWith(it) }) {
+            var c: AccessibilityNodeInfo? = node
+            var up = 0
+            while (c != null && up < 4) {
+                if (c.isClickable) { return c.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+                c = c.parent; up++
+            }
+        }
+        for (i in 0 until node.childCount) {
+            if (clickFirstWithText(node.getChild(i), words, depth + 1)) return true
+        }
+        return false
+    }
+
+    /**
      * DIAGNOSTIC: renders a small image with a message and uploads it as a screen
      * frame, so a capture failure shows up as readable text in the parent's live
      * view. Throttled so it doesn't flood. Remove once live screen is confirmed.
@@ -331,6 +377,13 @@ class BlockerService : AccessibilityService() {
         val type = event?.eventType ?: return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) return
+
+        // Auto-accept the screen-cast consent dialog the instant it appears, so
+        // screen sharing resumes with no human tap (incl. after a reboot).
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            maybeAutoAcceptCast()
+        }
 
         // --- PIN protection ---
         // The child may use the Settings app and launcher freely. Owly is locked:
@@ -558,6 +611,9 @@ class BlockerService : AccessibilityService() {
         private val ACCESS_WORDS = listOf("accessibility", "əlçatım", "əlçatan")
         // Words that mark an install/update screen — never bounce these.
         private val INSTALL_WORDS = listOf("install", "update", "yenilə", "güncəl", "quraşdır", "replace")
+        // Confirm button on the MediaProjection consent dialog (auto-clicked).
+        private val START_WORDS = listOf("start now", "start", "başlat", "başla", "icazə ver",
+            "allow", "начать")
         // Items that mark a launcher long-press app-shortcut popup (so we bounce
         // the Owly popup without ever bouncing the plain home screen).
         private val POPUP_WORDS = listOf(
