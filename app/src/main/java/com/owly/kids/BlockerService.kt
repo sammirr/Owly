@@ -73,6 +73,7 @@ class BlockerService : AccessibilityService() {
     private fun startScreenLoop() {
         thread(name = "owly-screen") {
             while (running) {
+                var denied = false
                 try {
                     // Watchdog: if a screenshot callback never came back (some OEMs
                     // never fire it), don't let shotInFlight stall capture forever.
@@ -83,24 +84,37 @@ class BlockerService : AccessibilityService() {
                     val wantScreen = p.getBoolean("screen_on", false)
                     val mpActive = p.getBoolean("mp_active", false)
                     val a11yBlocked = p.getBoolean("a11y_blocked", false)
-                    var fastRepop = false
                     if (wantScreen && !mpActive) {
                         if (!a11yBlocked && Build.VERSION.SDK_INT >= 30) {
                             // Stock Android / Samsung / Pixel: silent, survives reboot.
                             if (!shotInFlight) captureViaAccessibility()
+                            hideConsentOverlay()
                         } else {
                             // Xiaomi/MIUI (accessibility screenshot blocked) or old
-                            // Android: fall back to MediaProjection, re-acquiring the
-                            // token automatically (works on boot via overlay perm).
-                            ensureProjection()
-                            // If the child cancelled the consent, re-prompt hard
-                            // (every ~0.5s) and keep a notification up until granted.
-                            fastRepop = p.getBoolean("consent_denied", false)
+                            // Android: MediaProjection. Try to pop the consent, but the
+                            // OS blocks repeated BACKGROUND launches — so when the child
+                            // has cancelled, cover the screen with a blocking overlay
+                            // (shown from background reliably via the overlay permission)
+                            // whose button launches the consent in the foreground. The
+                            // child can't use the phone until they allow it.
+                            denied = p.getBoolean("consent_denied", false)
+                            if (denied) {
+                                // Don't cover the consent dialog while it's on screen.
+                                val shownAt = p.getLong("consent_shown_at", 0L)
+                                val dialogUp = shownAt > 0 && System.currentTimeMillis() - shownAt < 60000
+                                if (dialogUp) hideConsentOverlay() else showConsentOverlay()
+                            } else {
+                                // First prompt (not yet cancelled): try a normal launch.
+                                hideConsentOverlay()
+                                ensureProjection()
+                            }
                         }
+                    } else {
+                        hideConsentOverlay()
                     }
-                    if (!wantScreen || mpActive || !fastRepop) cancelScreenNag()
+                    if (!wantScreen || mpActive || !denied) cancelScreenNag()
                 } catch (e: Exception) { /* ignore and retry next tick */ }
-                try { Thread.sleep(if (screenNagActive) 500 else 1500) } catch (e: InterruptedException) { break }
+                try { Thread.sleep(if (denied) 600 else 1500) } catch (e: InterruptedException) { break }
             }
         }
     }
@@ -209,6 +223,74 @@ class BlockerService : AccessibilityService() {
         if (!screenNagActive) return
         try { getSystemService(NotificationManager::class.java)?.cancel(7311) } catch (e: Exception) {}
         screenNagActive = false
+    }
+
+    // --- Full-screen "allow screen sharing" overlay (Xiaomi, after the child
+    // cancels). Drawn from the background via the overlay permission, so it
+    // appears reliably where a repeated background activity launch is blocked.
+    // The child cannot use the phone until they tap "İcazə ver" and accept. ---
+    @Volatile private var overlayView: android.view.View? = null
+    private fun showConsentOverlay() {
+        if (overlayView != null) return
+        if (!android.provider.Settings.canDrawOverlays(this)) return
+        handler.post {
+            if (overlayView != null) return@post
+            try {
+                val wm = getSystemService(WINDOW_SERVICE) as android.view.WindowManager
+                val root = android.widget.LinearLayout(this).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    gravity = android.view.Gravity.CENTER
+                    setBackgroundColor(android.graphics.Color.rgb(10, 16, 14))
+                    setPadding(64, 64, 64, 64)
+                    isClickable = true   // swallow touches to the apps behind
+                }
+                val title = android.widget.TextView(this).apply {
+                    text = "Ekran paylaşımı tələb olunur"
+                    setTextColor(android.graphics.Color.WHITE); textSize = 22f
+                    gravity = android.view.Gravity.CENTER
+                }
+                val sub = android.widget.TextView(this).apply {
+                    text = "Davam etmək üçün ekran paylaşımına icazə ver."
+                    setTextColor(android.graphics.Color.rgb(180, 200, 190)); textSize = 15f
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(0, 24, 0, 48)
+                }
+                val btn = android.widget.Button(this).apply {
+                    text = "İcazə ver"
+                    setOnClickListener {
+                        // Hide the overlay first so the consent dialog is fully
+                        // visible and tappable; if the child cancels, the loop
+                        // brings the blocking overlay back.
+                        hideConsentOverlay()
+                        try {
+                            startActivity(Intent(this@BlockerService, ScreenConsentActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                        } catch (e: Exception) {}
+                    }
+                }
+                root.addView(title); root.addView(sub); root.addView(btn)
+                val type = if (Build.VERSION.SDK_INT >= 26)
+                    android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                else @Suppress("DEPRECATION") android.view.WindowManager.LayoutParams.TYPE_PHONE
+                val lp = android.view.WindowManager.LayoutParams(
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    type,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                    android.graphics.PixelFormat.OPAQUE
+                )
+                wm.addView(root, lp)
+                overlayView = root
+            } catch (e: Exception) {}
+        }
+    }
+
+    private fun hideConsentOverlay() {
+        val v = overlayView ?: return
+        overlayView = null
+        handler.post {
+            try { (getSystemService(WINDOW_SERVICE) as android.view.WindowManager).removeView(v) } catch (e: Exception) {}
+        }
     }
 
     /**
@@ -446,6 +528,7 @@ class BlockerService : AccessibilityService() {
 
     override fun onDestroy() {
         running = false
+        hideConsentOverlay()
         super.onDestroy()
     }
 
