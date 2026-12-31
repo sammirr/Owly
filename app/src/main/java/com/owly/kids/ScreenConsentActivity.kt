@@ -2,7 +2,9 @@ package com.owly.kids
 
 import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -34,7 +36,12 @@ class ScreenConsentActivity : ComponentActivity() {
             .edit().putLong("consent_shown_at", System.currentTimeMillis()).apply()
         try {
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            launcher.launch(mpm.createScreenCaptureIntent())
+            // On Android 14+ force "entire screen" only — hides the "single app"
+            // chooser so the dialog goes straight to full-screen consent.
+            val intent = if (Build.VERSION.SDK_INT >= 34)
+                mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+            else mpm.createScreenCaptureIntent()
+            launcher.launch(intent)
         } catch (e: Exception) {
             Toast.makeText(this, "Bu cihazda ekran çəkilişi dəstəklənmir", Toast.LENGTH_SHORT).show()
             finish()
