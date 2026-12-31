@@ -66,20 +66,10 @@ class BlockerService : AccessibilityService() {
             }
         }
 
-        // Long-pressing the Owly notification opens a system popup to turn it
-        // off — guard that too.
-        if (protectOn() && !inGrace() && pkg == "com.android.systemui") {
-            val root = rootInActiveWindow
-            if (root != null) {
-                val t = collectText(root).lowercase()
-                if (t.contains("owly") && NOTIF_OFF_WORDS.any { t.contains(it) }) {
-                    performGlobalAction(GLOBAL_ACTION_BACK)
-                    performGlobalAction(GLOBAL_ACTION_HOME)
-                    requestPin()
-                    return
-                }
-            }
-        }
+        // NOTE: the notification shade (com.android.systemui) is intentionally NOT
+        // guarded — the user must be able to pull it down and read messages. The
+        // real tampering routes (uninstall, app-info, notification SETTINGS) all go
+        // through the Settings app, which is guarded above.
 
         // --- App blocking ---
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
@@ -184,7 +174,5 @@ class BlockerService : AccessibilityService() {
         private val ACCESS_WORDS = listOf("accessibility", "əlçatım", "əlçatan")
         // Words that mark an install/update screen — never bounce these.
         private val INSTALL_WORDS = listOf("install", "update", "yenilə", "güncəl", "quraşdır", "replace")
-        // Notification long-press popup controls (systemui) that disable Owly.
-        private val NOTIF_OFF_WORDS = listOf("turn off", "söndür", "block", "blokla", "deliver silently", "sakitcə", "notification", "bildiriş")
     }
 }
