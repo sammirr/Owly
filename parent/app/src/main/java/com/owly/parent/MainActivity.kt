@@ -162,7 +162,7 @@ fun AuthScreen(onDone: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(50.dp))
         Text("Owly P", color = Accent, fontSize = 36.sp, fontWeight = FontWeight.Bold)
-        Text("Valideyn girişi", color = Mut, fontSize = 15.sp)
+        Text("Owly girişi", color = Mut, fontSize = 15.sp)
         Spacer(Modifier.height(30.dp))
         OutlinedTextField(user, { user = it }, label = { Text("İstifadəçi adı") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
         Spacer(Modifier.height(12.dp))

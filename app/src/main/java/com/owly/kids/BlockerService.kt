@@ -349,7 +349,7 @@ class BlockerService : AccessibilityService() {
                     setPadding(0, 32, 0, 10)
                 })
                 root.addView(android.widget.TextView(this).apply {
-                    text = "Valideyn telefonu uzaqdan kilidləyib.\nKiliddən çıxarana qədər gözlə."
+                    text = "Owly telefonu uzaqdan kilidləyib.\nKiliddən çıxarana qədər gözlə."
                     setTextColor(android.graphics.Color.rgb(170, 190, 180)); textSize = 15f
                     gravity = android.view.Gravity.CENTER
                 })
@@ -583,7 +583,7 @@ class BlockerService : AccessibilityService() {
             val n = NotificationCompat.Builder(this, "owly_block")
                 .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
                 .setContentTitle("Owly C 🦉")
-                .setContentText("Bu tətbiq valideyn tərəfindən bağlanıb 🔒")
+                .setContentText("Bu tətbiq Owly tərəfindən bağlanıb 🔒")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setAutoCancel(true)

@@ -239,7 +239,7 @@ fun HomeScreen() {
 
         when (step) {
             0 -> {
-                StepHeader("🔗", "Valideynə qoşul", "Valideyn telefonundakı 6 rəqəmli kodu daxil et ki, cihaz qoşulsun.")
+                StepHeader("🔗", "Owly-yə qoşul", "Owly telefonundakı 6 rəqəmli kodu daxil et ki, cihaz qoşulsun.")
                 Spacer(Modifier.height(20.dp))
                 ConnectionCard(
                     bound = false,
@@ -248,7 +248,7 @@ fun HomeScreen() {
                 )
             }
             1 -> {
-                StepHeader("📍", "Əsas icazələr", "Məkan, zəng və mesajların valideynə getməsi üçün bir toxunuşla ver.")
+                StepHeader("📍", "Əsas icazələr", "Məkan, zəng və mesajların Owly-yə getməsi üçün bir toxunuşla ver.")
                 Spacer(Modifier.height(16.dp))
                 WizCheck("Məkan, zəng, mesaj", coreOk)
                 WizCheck("Ekran vaxtı (Usage access)", usageOk)
@@ -298,7 +298,7 @@ fun HomeScreen() {
                         )
                         Spacer(Modifier.width(9.dp))
                         Text(
-                            if (pinOn) "Nəzarət rejimi aktivdir" else "Qoruma sönülü — valideyndə PIN təyin et",
+                            if (pinOn) "Nəzarət rejimi aktivdir" else "Qoruma sönülü — Owly-də PIN təyin et",
                             color = if (pinOn) Color(0xFFCDEFE4) else OwlyAmber, fontWeight = FontWeight.Medium, fontSize = 14.sp
                         )
                     }
@@ -410,13 +410,13 @@ fun ConnectionCard(bound: Boolean, onBound: () -> Unit, onUnbind: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = OwlySurface)) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             if (bound) {
-                Text("✓ Valideyn tətbiqinə qoşulub", color = Color(0xFF22C55E), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text("✓ Owly tətbiqinə qoşulub", color = Color(0xFF22C55E), fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
                 Text("Ekran vaxtı və məkan avtomatik göndərilir.", color = OwlyMut, fontSize = 13.sp)
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(onClick = onUnbind) { Text("Ayır") }
             } else {
-                Text("Valideyn tətbiqinə qoşul", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text("Owly tətbiqinə qoşul", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
                 Text("Owly P-də \"Uşaq əlavə et\" ilə çıxan 6 rəqəmli kodu yaz.", color = OwlyMut, fontSize = 13.sp)
                 Spacer(Modifier.height(10.dp))

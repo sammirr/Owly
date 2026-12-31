@@ -166,7 +166,7 @@ class ScreenCaptureService : Service() {
         }
         val notif: Notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("Owly C")
-            .setContentText("Ekran valideynə göstərilir")
+            .setContentText("Ekran Owly-yə göstərilir")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)

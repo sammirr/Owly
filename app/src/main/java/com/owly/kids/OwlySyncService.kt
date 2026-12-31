@@ -161,7 +161,7 @@ class OwlySyncService : Service() {
                     gravity = Gravity.CENTER; setPadding(0, 32, 0, 10)
                 })
                 root.addView(TextView(this).apply {
-                    text = "Valideyn telefonu uzaqdan kilidləyib.\nKiliddən çıxarana qədər gözlə."
+                    text = "Owly telefonu uzaqdan kilidləyib.\nKiliddən çıxarana qədər gözlə."
                     setTextColor(Color.rgb(170, 190, 180)); textSize = 15f
                     gravity = Gravity.CENTER
                 })

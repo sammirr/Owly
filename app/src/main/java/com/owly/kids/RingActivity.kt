@@ -62,7 +62,7 @@ class RingActivity : Activity() {
             gravity = Gravity.CENTER; setPadding(0, 28, 0, 8)
         })
         root.addView(TextView(this).apply {
-            text = "Valideyn bu telefonu axtarır."
+            text = "Owly bu telefonu axtarır."
             setTextColor(android.graphics.Color.rgb(170, 190, 180)); textSize = 15f
             gravity = Gravity.CENTER; setPadding(0, 0, 0, 40)
         })
