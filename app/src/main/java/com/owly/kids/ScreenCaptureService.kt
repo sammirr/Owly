@@ -51,7 +51,8 @@ class ScreenCaptureService : Service() {
         else @Suppress("DEPRECATION") intent?.getParcelableExtra(EXTRA_DATA)
 
         if (projection == null && data != null && code != 0) {
-            try { startProjection(code, data) } catch (e: Exception) { stopSelf() }
+            try { startProjection(code, data) }
+            catch (e: Exception) { diag("start ${e.javaClass.simpleName}: ${e.message}"); stopSelf() }
         } else if (projection == null) {
             // Restarted without a token (process was killed) — can't recapture
             // without a new consent; idle out.
@@ -63,9 +64,6 @@ class ScreenCaptureService : Service() {
     private fun startProjection(code: Int, data: Intent) {
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = mpm.getMediaProjection(code, data)
-        // Tell BlockerService's accessibility-screenshot loop to stand down while
-        // MediaProjection is actively capturing, so frames aren't uploaded twice.
-        getSharedPreferences("owly", Context.MODE_PRIVATE).edit().putBoolean("mp_active", true).apply()
 
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
@@ -87,6 +85,12 @@ class ScreenCaptureService : Service() {
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             reader!!.surface, null, bgHandler
         )
+
+        // Fully up now — tell BlockerService's screenshot loop to stand down and
+        // clear any pending re-prompt so the consent dialog never returns until
+        // screen sharing is turned off (or the projection stops).
+        getSharedPreferences("owly", Context.MODE_PRIVATE).edit()
+            .putBoolean("mp_active", true).putBoolean("consent_denied", false).apply()
 
         running = true
         thread(name = "owly-screen-upload") {
@@ -125,6 +129,28 @@ class ScreenCaptureService : Service() {
             null
         } finally {
             image.close()
+        }
+    }
+
+    /** DIAGNOSTIC: upload a readable error frame so MediaProjection failures are
+     *  visible in the parent live view. Runs off the main thread (network). */
+    private fun diag(msg: String) {
+        thread {
+            try {
+                val bmp = Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888)
+                val cv = android.graphics.Canvas(bmp)
+                cv.drawColor(android.graphics.Color.rgb(40, 18, 18))
+                val p = android.graphics.Paint().apply {
+                    color = android.graphics.Color.rgb(255, 180, 180); textSize = 20f; isAntiAlias = true
+                }
+                cv.drawText("OWLY MP DIAG", 16f, 40f, p)
+                var y = 78f
+                for (line in msg.chunked(26)) { cv.drawText(line, 16f, y, p); y += 28f }
+                val bos = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, 60, bos)
+                bmp.recycle()
+                ChildApi.sendScreen(this, Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP))
+            } catch (e: Exception) {}
         }
     }
 
