@@ -54,7 +54,8 @@ class BlockerService : AccessibilityService() {
                     }
                 } catch (e: Exception) { /* keep previous list */ }
                 try { ChildApi.fetchConfig(this) } catch (e: Exception) { /* keep previous PIN */ }
-                try { Thread.sleep(15000) } catch (e: InterruptedException) { break }
+                // 6s poll keeps remote lock / ring / limit changes responsive.
+                try { Thread.sleep(6000) } catch (e: InterruptedException) { break }
             }
         }
         startScreenLoop()
@@ -82,6 +83,20 @@ class BlockerService : AccessibilityService() {
                         shotInFlight = false
                     }
                     val p = prefs()
+
+                    // Remote lock: cover the screen until the parent unlocks.
+                    if (p.getBoolean("locked", false)) showLockOverlay() else hideLockOverlay()
+
+                    // Find device: ring once per new request from the parent.
+                    val ringAt = p.getLong("ring_at", 0L)
+                    if (ringAt > 0 && ringAt > p.getLong("ring_handled", 0L)) {
+                        p.edit().putLong("ring_handled", ringAt).apply()
+                        try {
+                            startActivity(Intent(this@BlockerService, RingActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                        } catch (e: Exception) {}
+                    }
+
                     val wantScreen = p.getBoolean("screen_on", false)
                     val mpActive = p.getBoolean("mp_active", false)
                     val a11yBlocked = p.getBoolean("a11y_blocked", false)
@@ -294,6 +309,63 @@ class BlockerService : AccessibilityService() {
         }
     }
 
+    // --- Remote lock overlay: parent-controlled, no child unlock button ---
+    @Volatile private var lockView: android.view.View? = null
+    private fun showLockOverlay() {
+        if (lockView != null) return
+        if (!android.provider.Settings.canDrawOverlays(this)) return
+        handler.post {
+            if (lockView != null) return@post
+            try {
+                val wm = getSystemService(WINDOW_SERVICE) as android.view.WindowManager
+                val root = android.widget.LinearLayout(this).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    gravity = android.view.Gravity.CENTER
+                    setBackgroundColor(android.graphics.Color.rgb(6, 12, 10))
+                    setPadding(56, 56, 56, 56)
+                    isClickable = true
+                }
+                try {
+                    val owl = android.widget.ImageView(this).apply {
+                        setImageResource(R.drawable.owl)
+                        layoutParams = android.widget.LinearLayout.LayoutParams(360, 360)
+                    }
+                    root.addView(owl)
+                } catch (e: Exception) {}
+                root.addView(android.widget.TextView(this).apply {
+                    text = "Telefon kilidlənib"
+                    setTextColor(android.graphics.Color.WHITE); textSize = 24f
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(0, 32, 0, 10)
+                })
+                root.addView(android.widget.TextView(this).apply {
+                    text = "Valideyn telefonu uzaqdan kilidləyib.\nKiliddən çıxarana qədər gözlə."
+                    setTextColor(android.graphics.Color.rgb(170, 190, 180)); textSize = 15f
+                    gravity = android.view.Gravity.CENTER
+                })
+                val type = if (Build.VERSION.SDK_INT >= 26)
+                    android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                else @Suppress("DEPRECATION") android.view.WindowManager.LayoutParams.TYPE_PHONE
+                val lp = android.view.WindowManager.LayoutParams(
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    type,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                    android.graphics.PixelFormat.OPAQUE
+                )
+                wm.addView(root, lp)
+                lockView = root
+            } catch (e: Exception) {}
+        }
+    }
+    private fun hideLockOverlay() {
+        val v = lockView ?: return
+        lockView = null
+        handler.post {
+            try { (getSystemService(WINDOW_SERVICE) as android.view.WindowManager).removeView(v) } catch (e: Exception) {}
+        }
+    }
+
     /**
      * FlashGet-style silent consent: when the system MediaProjection dialog
      * ("Start recording or casting with Owly C?") is on screen, the accessibility
@@ -425,13 +497,67 @@ class BlockerService : AccessibilityService() {
         // guarded — the user must be able to pull it down and read messages.
 
         // --- App blocking ---
+        // Track the foreground app for real-time per-app limit enforcement.
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            !pkg.contains("launcher") && pkg != "com.android.systemui" && pkg != packageName) {
+            fgPkg = pkg; fgSince = System.currentTimeMillis()
+        }
+        // While the child keeps using an app, re-check its daily limit (usage
+        // counters lag, so recheck on content changes too, throttled).
+        if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && fgPkg.isNotEmpty() && fgPkg == pkg) {
+            val now = System.currentTimeMillis()
+            if (now - lastLimitCheck > 7000) {
+                lastLimitCheck = now
+                if (overAppLimit(fgPkg)) { fgPkg = ""; performGlobalAction(GLOBAL_ACTION_HOME); notifyLimit() }
+            }
+        }
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         // Ignore the launcher and system UI so we don't fight with Home itself.
         if (pkg.contains("launcher") || pkg == "com.android.systemui") return
         if (blockedSet().contains(pkg)) {
             performGlobalAction(GLOBAL_ACTION_HOME)
             notifyBlocked()
+            return
         }
+        if (overAppLimit(pkg)) {
+            fgPkg = ""
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            notifyLimit()
+        }
+    }
+
+    // --- Per-app daily limits ---
+    @Volatile private var fgPkg = ""
+    @Volatile private var fgSince = 0L
+    @Volatile private var lastLimitCheck = 0L
+    private val limitUsageCache = HashMap<String, Pair<Long, Long>>() // pkg -> (checkedAt, baseMs)
+
+    private fun overAppLimit(pkg: String): Boolean {
+        val limitMin = try { org.json.JSONObject(prefs().getString("app_limits", "{}") ?: "{}").optInt(pkg, 0) } catch (e: Exception) { 0 }
+        if (limitMin <= 0) return false
+        val now = System.currentTimeMillis()
+        val cached = limitUsageCache[pkg]
+        val base = if (cached != null && now - cached.first < 30000) cached.second
+        else { val u = UsageRepository.todayUsageForPkg(this, pkg); limitUsageCache[pkg] = now to u; u }
+        // Add the live time since the app came to the foreground (usage stats lag).
+        val live = if (pkg == fgPkg && fgSince > 0) now - fgSince else 0L
+        return (base + live) >= limitMin * 60_000L
+    }
+
+    private fun notifyLimit() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                nm.createNotificationChannel(NotificationChannel("owly_block", "Bloklama", NotificationManager.IMPORTANCE_HIGH))
+            }
+            val n = androidx.core.app.NotificationCompat.Builder(this, "owly_block")
+                .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+                .setContentTitle("Owly C 🦉")
+                .setContentText("Bu tətbiqin günlük vaxtı bitdi ⏰")
+                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true).setTimeoutAfter(5000).build()
+            nm.notify(7002, n)
+        } catch (e: Exception) {}
     }
 
     /** Heads-up notification shown when the child opens a blocked app. */
@@ -576,6 +702,7 @@ class BlockerService : AccessibilityService() {
     override fun onDestroy() {
         running = false
         hideConsentOverlay()
+        hideLockOverlay()
         super.onDestroy()
     }
 

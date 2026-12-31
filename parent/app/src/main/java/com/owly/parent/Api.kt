@@ -27,7 +27,8 @@ object Api {
 
     data class Child(
         val id: Int, val name: String, val lastSeen: Long,
-        val lat: Double?, val lng: Double?, val locTs: Long?
+        val lat: Double?, val lng: Double?, val locTs: Long?,
+        val locked: Boolean = false
     )
 
     data class ApiException(val msgText: String) : Exception(msgText)
@@ -109,11 +110,31 @@ object Api {
                     c.getInt("id"), c.getString("name"), c.optLong("last_seen", 0),
                     if (c.isNull("last_lat")) null else c.getDouble("last_lat"),
                     if (c.isNull("last_lng")) null else c.getDouble("last_lng"),
-                    if (c.isNull("last_loc_ts")) null else c.getLong("last_loc_ts")
+                    if (c.isNull("last_loc_ts")) null else c.getLong("last_loc_ts"),
+                    c.optInt("locked", 0) == 1
                 )
             )
         }
         return out
+    }
+
+    fun setLock(ctx: Context, childId: Int, on: Boolean) {
+        request(ctx, "POST", "/parent/child/$childId/lock", JSONObject().put("on", on), auth = true)
+    }
+    fun ring(ctx: Context, childId: Int) {
+        request(ctx, "POST", "/parent/child/$childId/ring", JSONObject(), auth = true)
+    }
+    fun getLimits(ctx: Context, childId: Int): Map<String, Int> {
+        val r = JSONObject(request(ctx, "GET", "/parent/child/$childId/limits", auth = true))
+        val o = r.optJSONObject("limits") ?: return emptyMap()
+        val m = HashMap<String, Int>()
+        for (k in o.keys()) m[k] = o.optInt(k, 0)
+        return m
+    }
+    fun setLimits(ctx: Context, childId: Int, limits: Map<String, Int>) {
+        val lim = JSONObject()
+        for ((k, v) in limits) lim.put(k, v)
+        request(ctx, "POST", "/parent/child/$childId/limits", JSONObject().put("limits", lim), auth = true)
     }
 
     data class AppTime(val label: String, val ms: Long)

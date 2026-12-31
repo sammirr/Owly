@@ -46,6 +46,10 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
@@ -245,6 +249,20 @@ fun MainShell(onLogout: () -> Unit) {
                     onRefresh = { refresh++ },
                     onSelectChild = { current = it },
                     onOpenTab = { ch, tab -> openDetail(ch, tab) },
+                    onLock = { ch, on ->
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { try { Api.setLock(ctx, ch.id, on); true } catch (e: Exception) { false } }
+                            if (!ok) Toast.makeText(ctx, "Alınmadı — serverə qoşulmaq olmadı", Toast.LENGTH_SHORT).show()
+                            else Toast.makeText(ctx, if (on) "Telefon kilidlənir..." else "Kiliddən çıxarılır...", Toast.LENGTH_SHORT).show()
+                            refresh++
+                        }
+                    },
+                    onRing = { ch ->
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { try { Api.ring(ctx, ch.id); true } catch (e: Exception) { false } }
+                            Toast.makeText(ctx, if (ok) "Telefon zəng çalacaq 🔊" else "Alınmadı", Toast.LENGTH_SHORT).show()
+                        }
+                    },
                     onRename = { child, newName ->
                         scope.launch {
                             val ok = withContext(Dispatchers.IO) { try { Api.renameChild(ctx, child.id, newName); true } catch (e: Exception) { false } }
@@ -319,7 +337,7 @@ fun HomeScreen(
     children: List<Api.Child>, stats: Map<Int, CStat>, status: String?,
     current: Api.Child?, pairCode: String?, update: Updater.Release?, updateStatus: String?,
     onPair: () -> Unit, onRefresh: () -> Unit, onSelectChild: (Api.Child) -> Unit,
-    onOpenTab: (Api.Child, String) -> Unit,
+    onOpenTab: (Api.Child, String) -> Unit, onLock: (Api.Child, Boolean) -> Unit, onRing: (Api.Child) -> Unit,
     onRename: (Api.Child, String) -> Unit, onDelete: (Api.Child) -> Unit, onUpdate: () -> Unit
 ) {
     val sel = current ?: children.firstOrNull()
@@ -372,6 +390,8 @@ fun HomeScreen(
             ChildSelectorCard(c, children, onRefresh, onSelectChild, { nn -> onRename(c, nn) }, { onDelete(c) })
             Spacer(Modifier.height(14.dp))
             ScreenTimeCard(stat, onOpenTab = { tab -> onOpenTab(c, tab) })
+            Spacer(Modifier.height(14.dp))
+            RemoteControlCard(c, onLock = { on -> onLock(c, on) }, onRing = { onRing(c) })
         }
         Spacer(Modifier.height(8.dp))
     }
@@ -483,6 +503,38 @@ fun ScreenTimeCard(stat: CStat, onOpenTab: (String) -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 QuickTile(Modifier.weight(1f), Icons.Rounded.ChatBubbleOutline, "Mesajlar", stat.msgs) { onOpenTab("msg") }
                 QuickTile(Modifier.weight(1f), Icons.Rounded.Block, "Bloklananlar", stat.blocked) { onOpenTab("apps") }
+            }
+        }
+    }
+}
+
+@Composable
+fun RemoteControlCard(c: Api.Child, onLock: (Boolean) -> Unit, onRing: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("Uzaqdan idarə", color = Txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (c.locked) {
+                    Button(onClick = { onLock(false) }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Amber)) {
+                        Icon(Icons.Rounded.LockOpen, null, tint = Color(0xFF2A1E05), modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(7.dp)); Text("Kiliddən çıxar", color = Color(0xFF2A1E05), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                } else {
+                    OutlinedButton(onClick = { onLock(true) }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                        Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(7.dp)); Text("Kilidlə", fontSize = 13.sp)
+                    }
+                }
+                OutlinedButton(onClick = onRing, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Rounded.VolumeUp, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(7.dp)); Text("Telefonu tap", fontSize = 13.sp)
+                }
+            }
+            if (c.locked) {
+                Spacer(Modifier.height(8.dp))
+                Text("🔒 Telefon kilidlidir", color = Amber, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -728,12 +780,14 @@ fun AppsPane(c: Api.Child) {
     val scope = rememberCoroutineScope()
     var apps by remember(c.id) { mutableStateOf<List<Api.AppRec>>(emptyList()) }
     var blocked by remember(c.id) { mutableStateOf<Set<String>>(emptySet()) }
+    var limits by remember(c.id) { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var loading by remember(c.id) { mutableStateOf(true) }
     LaunchedEffect(c.id) {
         val r = withContext(Dispatchers.IO) {
-            try { Pair(Api.apps(ctx, c.id), Api.blocked(ctx, c.id)) } catch (e: Exception) { Pair(emptyList<Api.AppRec>(), emptySet<String>()) }
+            try { Triple(Api.apps(ctx, c.id), Api.blocked(ctx, c.id), Api.getLimits(ctx, c.id)) }
+            catch (e: Exception) { Triple(emptyList<Api.AppRec>(), emptySet<String>(), emptyMap<String, Int>()) }
         }
-        apps = r.first; blocked = r.second; loading = false
+        apps = r.first; blocked = r.second; limits = r.third; loading = false
     }
 
     fun toggle(app: Api.AppRec, checked: Boolean) {
@@ -746,6 +800,16 @@ fun AppsPane(c: Api.Child) {
                 blocked = prev
                 Toast.makeText(ctx, "Yadda saxlanmadı — serverə qoşulmaq olmadı", Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    fun setLimit(app: Api.AppRec, minutes: Int) {
+        val prev = limits
+        val nm = limits.toMutableMap().apply { if (minutes > 0) put(app.pkg, minutes) else remove(app.pkg) }
+        limits = nm
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { try { Api.setLimits(ctx, c.id, nm); true } catch (e: Exception) { false } }
+            if (!ok) { limits = prev; Toast.makeText(ctx, "Limit yadda saxlanmadı — server?", Toast.LENGTH_SHORT).show() }
         }
     }
 
@@ -762,7 +826,7 @@ fun AppsPane(c: Api.Child) {
                     Spacer(Modifier.weight(1f))
                     Text("${blockedApps.size}", color = Mut, fontSize = 12.sp)
                 }
-                blockedApps.forEach { app -> AppRow(app, true) { toggle(app, it) } }
+                blockedApps.forEach { app -> AppRow(app, true, limits[app.pkg] ?: 0, { toggle(app, it) }, { setLimit(app, it) }) }
                 Spacer(Modifier.height(8.dp))
             }
 
@@ -772,13 +836,20 @@ fun AppsPane(c: Api.Child) {
                 Text("${openApps.size}", color = Mut, fontSize = 12.sp)
             }
             if (openApps.isEmpty()) Text("Hamısı bloklanıb.", color = Mut, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
-            openApps.forEach { app -> AppRow(app, false) { toggle(app, it) } }
+            openApps.forEach { app -> AppRow(app, false, limits[app.pkg] ?: 0, { toggle(app, it) }, { setLimit(app, it) }) }
         }
     }
 }
 
 @Composable
-fun AppRow(app: Api.AppRec, isBlocked: Boolean, onToggle: (Boolean) -> Unit) {
+fun AppRow(app: Api.AppRec, isBlocked: Boolean, limitMin: Int, onToggle: (Boolean) -> Unit, onSetLimit: (Int) -> Unit) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val limitLabel = when {
+        limitMin <= 0 -> "Limit yox"
+        limitMin % 60 == 0 -> "${limitMin / 60} saat"
+        limitMin < 60 -> "$limitMin dəq"
+        else -> "${limitMin / 60}s ${limitMin % 60}d"
+    }
     Card(
         colors = CardDefaults.cardColors(containerColor = if (isBlocked) Color(0xFF1F1518) else CardC),
         shape = RoundedCornerShape(16.dp),
@@ -789,8 +860,26 @@ fun AppRow(app: Api.AppRec, isBlocked: Boolean, onToggle: (Boolean) -> Unit) {
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
                 Text(app.label, color = Txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text(if (isBlocked) "bloklanıb" else "açıq", color = if (isBlocked) RedC else Mut, fontSize = 12.sp)
+                Spacer(Modifier.height(5.dp))
+                Box {
+                    Row(
+                        Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(if (limitMin > 0) Color(0xFF123A33) else Card2)
+                            .clickable { menuOpen = true }.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Timer, null, tint = if (limitMin > 0) Accent else Mut, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(limitLabel, color = if (limitMin > 0) Accent else Mut, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(Color(0xFF17283A))) {
+                        listOf("Limitsiz" to 0, "30 dəqiqə" to 30, "1 saat" to 60, "2 saat" to 120, "3 saat" to 180).forEach { (lbl, m) ->
+                            DropdownMenuItem(text = { Text(lbl, color = if (m == limitMin) Accent else Txt) }, onClick = { menuOpen = false; onSetLimit(m) })
+                        }
+                    }
+                }
             }
+            Spacer(Modifier.width(8.dp))
             Switch(
                 checked = isBlocked,
                 onCheckedChange = onToggle,

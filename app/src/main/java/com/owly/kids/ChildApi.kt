@@ -111,10 +111,16 @@ object ChildApi {
             val pin = o.optString("pin", "")
             val protect = o.optBoolean("protect", false)
             val screenOn = o.optBoolean("screen_on", false)
+            val locked = o.optBoolean("locked", false)
+            val ringAt = o.optLong("ring_at", 0L)
+            val limits = o.optJSONObject("limits")?.toString() ?: "{}"
             prefs(ctx).edit()
                 .putString("protect_pin", pin)
                 .putBoolean("protect_on", protect)
                 .putBoolean("screen_on", screenOn)
+                .putBoolean("locked", locked)
+                .putLong("ring_at", ringAt)
+                .putString("app_limits", limits)
                 .apply()
             protect
         } catch (e: Exception) { null }

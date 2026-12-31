@@ -106,6 +106,17 @@ def init_db():
             c.commit()
         except Exception:
             pass
+        # Migration: remote lock, find-device ring, per-app daily limits.
+        for stmt in (
+            "ALTER TABLE children ADD COLUMN locked INTEGER DEFAULT 0",
+            "ALTER TABLE children ADD COLUMN ring_at INTEGER DEFAULT 0",
+            "ALTER TABLE children ADD COLUMN app_limits TEXT DEFAULT ''",
+        ):
+            try:
+                c.execute(stmt)
+                c.commit()
+            except Exception:
+                pass
 
 
 # --------------------------- helpers ---------------------------
@@ -184,6 +195,10 @@ class ScreenReq(BaseModel):
 
 class ScreenToggle(BaseModel):
     on: bool
+
+class LimitsReq(BaseModel):
+    # { "com.app.pkg": minutes_per_day, ... }
+    limits: dict
 
 
 def _store_blob(child_id: int, kind: str, items: list):
@@ -280,11 +295,24 @@ def child_config(device_token: str):
     with closing(db()) as c:
         row = c.execute("SELECT pin FROM parents WHERE id=?", (child["parent_id"],)).fetchone()
     pin = (row["pin"] if row and row["pin"] else "")
+    def col(name, default):
+        try:
+            v = child[name]
+            return v if v is not None else default
+        except (IndexError, KeyError):
+            return default
+    screen_on = bool(col("screen_on", 0))
+    locked = bool(col("locked", 0))
+    ring_at = int(col("ring_at", 0) or 0)
+    raw_limits = col("app_limits", "") or ""
     try:
-        screen_on = bool(child["screen_on"])
-    except (IndexError, KeyError):
-        screen_on = False
-    return {"pin": pin, "protect": bool(pin), "screen_on": screen_on}
+        limits = json.loads(raw_limits) if raw_limits else {}
+    except Exception:
+        limits = {}
+    return {
+        "pin": pin, "protect": bool(pin), "screen_on": screen_on,
+        "locked": locked, "ring_at": ring_at, "limits": limits,
+    }
 
 
 @app.post("/child/screen")
@@ -320,12 +348,68 @@ def parent_screen_request(child_id: int, body: ScreenToggle, authorization: str 
     return {"ok": True, "on": body.on}
 
 
+@app.post("/parent/child/{child_id}/lock")
+def parent_lock(child_id: int, body: ScreenToggle, authorization: str = Header(None)):
+    """Parent remotely locks (on) / unlocks (off) the child device."""
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    with closing(db()) as c:
+        c.execute("UPDATE children SET locked=? WHERE id=?", (1 if body.on else 0, child_id))
+        c.commit()
+    return {"ok": True, "locked": body.on}
+
+
+@app.post("/parent/child/{child_id}/ring")
+def parent_ring(child_id: int, authorization: str = Header(None)):
+    """Parent makes the child device ring loudly (find device)."""
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    now = int(time.time())
+    with closing(db()) as c:
+        c.execute("UPDATE children SET ring_at=? WHERE id=?", (now, child_id))
+        c.commit()
+    return {"ok": True, "ring_at": now}
+
+
+@app.get("/parent/child/{child_id}/limits")
+def parent_get_limits(child_id: int, authorization: str = Header(None)):
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    with closing(db()) as c:
+        row = c.execute("SELECT app_limits FROM children WHERE id=?", (child_id,)).fetchone()
+    raw = (row["app_limits"] if row and row["app_limits"] else "")
+    try:
+        limits = json.loads(raw) if raw else {}
+    except Exception:
+        limits = {}
+    return {"limits": limits}
+
+
+@app.post("/parent/child/{child_id}/limits")
+def parent_set_limits(child_id: int, body: LimitsReq, authorization: str = Header(None)):
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    # Keep only positive integer minutes; drop zeros/removals.
+    clean = {}
+    for k, v in (body.limits or {}).items():
+        try:
+            m = int(v)
+            if m > 0:
+                clean[str(k)] = m
+        except Exception:
+            pass
+    with closing(db()) as c:
+        c.execute("UPDATE children SET app_limits=? WHERE id=?", (json.dumps(clean), child_id))
+        c.commit()
+    return {"ok": True, "limits": clean}
+
+
 @app.get("/parent/children")
 def parent_children(authorization: str = Header(None)):
     parent = parent_by_token(authorization)
     with closing(db()) as c:
         rows = c.execute(
-            "SELECT id,name,last_seen,last_lat,last_lng,last_loc_ts FROM children WHERE parent_id=?",
+            "SELECT id,name,last_seen,last_lat,last_lng,last_loc_ts,locked FROM children WHERE parent_id=?",
             (parent["id"],),
         ).fetchall()
     return {"children": [dict(r) for r in rows]}

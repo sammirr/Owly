@@ -62,6 +62,15 @@ object UsageRepository {
     fun totalScreenMillis(usage: List<AppUsage>): Long =
         usage.sumOf { it.foregroundMillis }
 
+    /** Today's foreground time (ms) for one package — used for per-app limits. */
+    fun todayUsageForPkg(context: Context, pkg: String): Long {
+        return try {
+            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startOfToday(), System.currentTimeMillis()) ?: return 0L
+            stats.filter { it.packageName == pkg }.sumOf { it.totalTimeInForeground }
+        } catch (e: Exception) { 0L }
+    }
+
     private fun appLabel(pm: PackageManager, pkg: String): String {
         return try {
             val ai = pm.getApplicationInfo(pkg, 0)
