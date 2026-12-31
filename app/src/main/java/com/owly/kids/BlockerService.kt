@@ -82,8 +82,17 @@ class BlockerService : AccessibilityService() {
                     val p = prefs()
                     val wantScreen = p.getBoolean("screen_on", false)
                     val mpActive = p.getBoolean("mp_active", false)
-                    if (wantScreen && !mpActive && !shotInFlight && Build.VERSION.SDK_INT >= 30) {
-                        captureViaAccessibility()
+                    val a11yBlocked = p.getBoolean("a11y_blocked", false)
+                    if (wantScreen && !mpActive) {
+                        if (!a11yBlocked && Build.VERSION.SDK_INT >= 30) {
+                            // Stock Android / Samsung / Pixel: silent, survives reboot.
+                            if (!shotInFlight) captureViaAccessibility()
+                        } else {
+                            // Xiaomi/MIUI (accessibility screenshot blocked) or old
+                            // Android: fall back to MediaProjection, re-acquiring the
+                            // token automatically (works on boot via overlay perm).
+                            ensureProjection()
+                        }
                     }
                 } catch (e: Exception) { /* ignore and retry next tick */ }
                 try { Thread.sleep(1500) } catch (e: InterruptedException) { break }
@@ -118,12 +127,44 @@ class BlockerService : AccessibilityService() {
                     finally { shotInFlight = false }
                 }
                 override fun onFailure(errorCode: Int) {
-                    // Surface the reason in the parent's live view so we can see it.
-                    uploadDiag("takeScreenshot FAIL code=$errorCode")
+                    // Some OEMs report the block here instead of throwing. Treat as
+                    // blocked and switch to the MediaProjection fallback.
+                    if (errorCode == ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS) {
+                        prefs().edit().putBoolean("a11y_blocked", true).apply()
+                    }
                     shotInFlight = false
                 }
             })
-        } catch (e: Exception) { uploadDiag("CALL EXC: ${e.javaClass.simpleName}"); shotInFlight = false }
+        } catch (e: SecurityException) {
+            // Xiaomi/MIUI blocks takeScreenshot for third-party apps — remember so
+            // we use MediaProjection on this device from now on.
+            prefs().edit().putBoolean("a11y_blocked", true).apply()
+            shotInFlight = false
+        } catch (e: Exception) { shotInFlight = false }
+    }
+
+    /**
+     * MediaProjection fallback (Xiaomi / old Android). Launches the consent
+     * activity to (re)acquire a projection token. Needs the overlay permission so
+     * it can start from the background — e.g. right after a reboot. On MIUI the
+     * "show pop-up while in background" permission is also required; once the user
+     * has granted projection with "don't ask again", MIUI re-confirms silently.
+     */
+    @Volatile private var lastProjLaunch = 0L
+    private fun ensureProjection() {
+        val now = System.currentTimeMillis()
+        if (now - lastProjLaunch < 25000) return
+        if (!android.provider.Settings.canDrawOverlays(this)) {
+            uploadDiag("MIUI: 'Başqa tətbiqlərin üstündə göstər' (overlay) icazəsini ver")
+            return
+        }
+        lastProjLaunch = now
+        try {
+            startActivity(Intent(this, ScreenConsentActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        } catch (e: Exception) {
+            uploadDiag("MIUI: arxa planda pəncərə açıla bilmir — 'Arxa planda pop-up' icazəsi lazımdır")
+        }
     }
 
     /**
