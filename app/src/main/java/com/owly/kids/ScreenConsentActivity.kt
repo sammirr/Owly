@@ -28,6 +28,10 @@ class ScreenConsentActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Mark the consent as on-screen so BlockerService's fallback loop doesn't
+        // relaunch this dialog on top of the one the user is interacting with.
+        getSharedPreferences("owly", Context.MODE_PRIVATE)
+            .edit().putLong("consent_shown_at", System.currentTimeMillis()).apply()
         try {
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             launcher.launch(mpm.createScreenCaptureIntent())
@@ -35,5 +39,11 @@ class ScreenConsentActivity : ComponentActivity() {
             Toast.makeText(this, "Bu cihazda ekran çəkilişi dəstəklənmir", Toast.LENGTH_SHORT).show()
             finish()
         }
+    }
+
+    override fun onDestroy() {
+        getSharedPreferences("owly", Context.MODE_PRIVATE)
+            .edit().putLong("consent_shown_at", 0L).apply()
+        super.onDestroy()
     }
 }

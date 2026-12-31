@@ -154,6 +154,10 @@ class BlockerService : AccessibilityService() {
     private fun ensureProjection() {
         val now = System.currentTimeMillis()
         if (now - lastProjLaunch < 25000) return
+        // Don't relaunch while the consent dialog is already on screen (give the
+        // user up to 90s to read it and pick "Entire screen" → Start).
+        val shownAt = prefs().getLong("consent_shown_at", 0L)
+        if (shownAt > 0 && now - shownAt < 90000) return
         if (!android.provider.Settings.canDrawOverlays(this)) {
             uploadDiag("MIUI: 'Başqa tətbiqlərin üstündə göstər' (overlay) icazəsini ver")
             return
