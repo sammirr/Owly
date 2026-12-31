@@ -140,7 +140,7 @@ object Api {
 
     data class CallRec(val name: String, val number: String, val type: String, val duration: Long, val ts: Long)
     data class MsgRec(val number: String, val snippet: String, val type: String, val ts: Long)
-    data class AppRec(val label: String, val pkg: String)
+    data class AppRec(val label: String, val pkg: String, val icon: String = "")
 
     fun calls(ctx: Context, childId: Int): List<CallRec> {
         val arr = JSONObject(request(ctx, "GET", "/parent/child/$childId/calls", auth = true)).optJSONArray("calls") ?: JSONArray()
@@ -162,7 +162,7 @@ object Api {
         val arr = JSONObject(request(ctx, "GET", "/parent/child/$childId/apps", auth = true)).optJSONArray("apps") ?: JSONArray()
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
-            AppRec(o.optString("label", o.optString("pkg", "?")), o.optString("pkg", ""))
+            AppRec(o.optString("label", o.optString("pkg", "?")), o.optString("pkg", ""), o.optString("icon", ""))
         }.sortedBy { it.label.lowercase() }
     }
 

@@ -47,10 +47,19 @@ object Syncer {
             }
         } catch (e: Exception) {}
 
-        // Call log, SMS, installed apps
+        // Call log, SMS
         try { ChildApi.sendItems(ctx, "/child/calls", Collectors.calls(ctx)) } catch (e: Exception) {}
         try { ChildApi.sendItems(ctx, "/child/messages", Collectors.messages(ctx)) } catch (e: Exception) {}
-        try { ChildApi.sendApps(ctx, Collectors.installedApps(ctx)) } catch (e: Exception) {}
+
+        // Installed apps (with icons) — throttled: icons rarely change and the
+        // payload is larger, so send at most every ~10 minutes.
+        try {
+            val p = ctx.getSharedPreferences("owly", Context.MODE_PRIVATE)
+            if (System.currentTimeMillis() - p.getLong("apps_sent_at", 0L) > 600_000) {
+                ChildApi.sendApps(ctx, Collectors.installedApps(ctx))
+                p.edit().putLong("apps_sent_at", System.currentTimeMillis()).apply()
+            }
+        } catch (e: Exception) {}
 
         // Blocked-app list -> store for the BlockerService.
         // Only overwrite when the fetch succeeded (non-null); a failed fetch

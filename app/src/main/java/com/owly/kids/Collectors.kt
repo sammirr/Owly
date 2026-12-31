@@ -2,10 +2,15 @@ package com.owly.kids
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.provider.CallLog
 import android.net.Uri
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 
 /**
  * Reads call log, SMS and installed apps (with the needed permissions granted).
@@ -74,9 +79,25 @@ object Collectors {
                 if (ai.packageName == ctx.packageName) continue
                 arr.put(JSONObject()
                     .put("pkg", ai.packageName)
-                    .put("label", pm.getApplicationLabel(ai).toString()))
+                    .put("label", pm.getApplicationLabel(ai).toString())
+                    .put("icon", iconB64(pm, ai.packageName)))
             }
         } catch (e: Exception) { /* ignore */ }
         return arr
+    }
+
+    /** 48px base64 PNG of an app icon (empty string on failure). */
+    private fun iconB64(pm: PackageManager, pkg: String): String {
+        return try {
+            val d = pm.getApplicationIcon(pkg)
+            val size = 48
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            d.setBounds(0, 0, size, size)
+            d.draw(canvas)
+            val bos = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, bos)
+            Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+        } catch (e: Exception) { "" }
     }
 }

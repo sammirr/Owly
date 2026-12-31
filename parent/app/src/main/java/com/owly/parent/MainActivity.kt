@@ -560,32 +560,83 @@ fun AppsPane(c: Api.Child) {
         }
         apps = r.first; blocked = r.second; loading = false
     }
+
+    fun toggle(app: Api.AppRec, checked: Boolean) {
+        val prev = blocked
+        val nb = blocked.toMutableSet().apply { if (checked) add(app.pkg) else remove(app.pkg) }
+        blocked = nb
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { try { Api.setBlocked(ctx, c.id, nb); true } catch (e: Exception) { false } }
+            if (!ok) {
+                blocked = prev
+                Toast.makeText(ctx, "Yadda saxlanmadı — serverə qoşulmaq olmadı", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     when {
         loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
         apps.isEmpty() -> InfoCard("Hələ tətbiq siyahısı gəlməyib. Uşaq telefonunda icazələr verilməlidir.")
-        else -> apps.forEach { app ->
-            val isBlocked = blocked.contains(app.pkg)
-            Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(app.label, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text(if (isBlocked) "bloklu" else "açıq", color = if (isBlocked) RedC else Mut, fontSize = 12.sp)
-                    }
-                    Switch(checked = isBlocked, onCheckedChange = { checked ->
-                        val prev = blocked
-                        val nb = blocked.toMutableSet().apply { if (checked) add(app.pkg) else remove(app.pkg) }
-                        blocked = nb
-                        scope.launch {
-                            val ok = withContext(Dispatchers.IO) { try { Api.setBlocked(ctx, c.id, nb); true } catch (e: Exception) { false } }
-                            if (!ok) {
-                                blocked = prev   // revert the toggle so the UI reflects reality
-                                Toast.makeText(ctx, "Yadda saxlanmadı — serverə qoşulmaq olmadı", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    })
+        else -> {
+            val blockedApps = apps.filter { blocked.contains(it.pkg) }
+            val openApps = apps.filter { !blocked.contains(it.pkg) }
+
+            if (blockedApps.isNotEmpty()) {
+                Row(Modifier.padding(start = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("🚫 Bloklanmış", color = RedC, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    Text("${blockedApps.size}", color = Mut, fontSize = 12.sp)
                 }
+                blockedApps.forEach { app -> AppRow(app, true) { toggle(app, it) } }
+                Spacer(Modifier.height(8.dp))
             }
+
+            Row(Modifier.padding(start = 4.dp, top = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Açıq", color = Mut, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Text("${openApps.size}", color = Mut, fontSize = 12.sp)
+            }
+            if (openApps.isEmpty()) Text("Hamısı bloklanıb.", color = Mut, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
+            openApps.forEach { app -> AppRow(app, false) { toggle(app, it) } }
         }
+    }
+}
+
+@Composable
+fun AppRow(app: Api.AppRec, isBlocked: Boolean, onToggle: (Boolean) -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = if (isBlocked) Color(0xFF1F1518) else CardC),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            AppIcon(app.icon, app.label)
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f)) {
+                Text(app.label, color = Txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(if (isBlocked) "bloklanıb" else "açıq", color = if (isBlocked) RedC else Mut, fontSize = 12.sp)
+            }
+            Switch(
+                checked = isBlocked,
+                onCheckedChange = onToggle,
+                colors = SwitchDefaults.colors(checkedTrackColor = RedC, checkedThumbColor = Color.White)
+            )
+        }
+    }
+}
+
+@Composable
+fun AppIcon(b64: String, label: String) {
+    val img = remember(b64) {
+        if (b64.isBlank()) null
+        else try {
+            val bytes = Base64.decode(b64, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        } catch (e: Exception) { null }
+    }
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Card2), contentAlignment = Alignment.Center) {
+        if (img != null) Image(img, label, Modifier.size(40.dp))
+        else Text(label.take(1).uppercase(), color = Accent, fontWeight = FontWeight.Bold, fontSize = 18.sp)
     }
 }
 

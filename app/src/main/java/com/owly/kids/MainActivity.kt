@@ -12,9 +12,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import android.content.pm.PackageManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.style.TextAlign
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -74,19 +80,41 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// ---- Setup-state helpers ----
+fun coreGranted(ctx: android.content.Context): Boolean {
+    fun g(p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
+    return g(Manifest.permission.ACCESS_FINE_LOCATION) && g(Manifest.permission.READ_CALL_LOG) && g(Manifest.permission.READ_SMS)
+}
+fun isAccessibilityOn(ctx: android.content.Context): Boolean {
+    val expected = ctx.packageName + "/" + BlockerService::class.java.name
+    val s = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+    return s.split(':').any { it.equals(expected, true) }
+}
+fun isAdminOn(ctx: android.content.Context): Boolean = try {
+    (ctx.getSystemService(android.content.Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager)
+        .isAdminActive(OwlyAdminReceiver.component(ctx))
+} catch (e: Exception) { false }
+
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var refresh by remember { mutableIntStateOf(0) }
-    var hasAccess by remember { mutableStateOf(false) }
-    var bound by remember { mutableStateOf(ChildApi.isBound(context)) }
-
     var update by remember { mutableStateOf<Updater.Release?>(null) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
+    var showAdvanced by remember { mutableStateOf(false) }
+
+    // Re-check permission state every time the screen resumes (after Settings).
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) refresh++ }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
 
     val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        refresh++
         if (ChildApi.isBound(context)) scheduleSync(context)
     }
     val allPerms = buildList {
@@ -97,19 +125,43 @@ fun HomeScreen() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
     }.toTypedArray()
 
-    LaunchedEffect(refresh) {
-        hasAccess = UsageRepository.hasUsageAccess(context)
-    }
     LaunchedEffect(Unit) {
         val latest = withContext(Dispatchers.IO) { Updater.fetchLatest() }
         if (latest != null && Updater.isNewer(latest)) update = latest
         if (ChildApi.isBound(context)) { scheduleSync(context); OwlySyncService.start(context) }
     }
 
+    val bound = remember(refresh) { ChildApi.isBound(context) }
+    val usageOk = remember(refresh) { UsageRepository.hasUsageAccess(context) }
+    val coreOk = remember(refresh) { coreGranted(context) }
+    val accOk = remember(refresh) { isAccessibilityOn(context) }
+    val adminOk = remember(refresh) { isAdminOn(context) }
+
+    val step = when {
+        !bound -> 0
+        !coreOk || !usageOk -> 1
+        !accOk || !adminOk -> 2
+        else -> 3
+    }
+
     Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState())) {
-        Text("Owly C", color = OwlyTeal, fontSize = 30.sp, fontWeight = FontWeight.Medium)
-        Text("Ekran vaxtı · məkan · v${BuildConfig.VERSION_NAME}", color = OwlyMut, fontSize = 14.sp)
-        Spacer(Modifier.height(16.dp))
+        // Header
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(OwlyTeal), contentAlignment = Alignment.Center) {
+                Text("🦉", fontSize = 22.sp)
+            }
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Owly C", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("Ailə nəzarəti · v${BuildConfig.VERSION_NAME}", color = OwlyMut, fontSize = 12.sp)
+            }
+            if (step < 3) Text("Addım ${step + 1} / 4", color = OwlyMut, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(14.dp))
+        if (step < 3) {
+            WizProgress((step + 1) / 4f)
+            Spacer(Modifier.height(24.dp))
+        } else Spacer(Modifier.height(6.dp))
 
         update?.let { rel ->
             UpdateCard(rel, updateStatus) {
@@ -127,34 +179,85 @@ fun HomeScreen() {
             Spacer(Modifier.height(16.dp))
         }
 
-        // Pairing (connect to parent)
-        ConnectionCard(
-            bound = bound,
-            onBound = {
-                bound = true
-                perms.launch(allPerms)
-                scheduleSync(context)
-                OwlySyncService.start(context)
-            },
-            onUnbind = { ChildApi.unbind(context); bound = false }
-        )
-        Spacer(Modifier.height(16.dp))
-
-        if (bound) {
-            ProtectionCard(onPerms = { perms.launch(allPerms) })
-            Spacer(Modifier.height(16.dp))
+        when (step) {
+            0 -> {
+                StepHeader("🔗", "Valideynə qoşul", "Valideyn telefonundakı 6 rəqəmli kodu daxil et ki, cihaz qoşulsun.")
+                Spacer(Modifier.height(20.dp))
+                ConnectionCard(
+                    bound = false,
+                    onBound = { perms.launch(allPerms); scheduleSync(context); OwlySyncService.start(context); refresh++ },
+                    onUnbind = { }
+                )
+            }
+            1 -> {
+                StepHeader("📍", "Əsas icazələr", "Məkan, zəng və mesajların valideynə getməsi üçün bir toxunuşla ver.")
+                Spacer(Modifier.height(16.dp))
+                WizCheck("Məkan, zəng, mesaj", coreOk)
+                WizCheck("Ekran vaxtı (Usage access)", usageOk)
+                Spacer(Modifier.height(18.dp))
+                Button(onClick = { perms.launch(allPerms) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) {
+                    Text("Məkan/zəng/mesaj ver", fontWeight = FontWeight.Bold)
+                }
+                if (!usageOk) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) {
+                        Text("Ekran vaxtı icazəsini aç")
+                    }
+                }
+            }
+            2 -> {
+                StepHeader("🛡️", "Qoruma", "Tətbiq bloklama və silmə qoruması üçün aktiv et.")
+                Spacer(Modifier.height(16.dp))
+                WizCheck("Bloklama (Accessibility)", accOk)
+                WizCheck("Silmə qoruması (Device admin)", adminOk)
+                Spacer(Modifier.height(16.dp))
+                ProtectionCard(onPerms = { perms.launch(allPerms) })
+            }
+            else -> {
+                StepHeader("🎉", "Hər şey hazırdır!", "Owly C aktivdir və valideynə qoşuludur. Bu ekranı bağlaya bilərsən.")
+                Spacer(Modifier.height(20.dp))
+                SettingsCard()
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = { showAdvanced = !showAdvanced }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    Text(if (showAdvanced) "İcazələri gizlət" else "İcazələr və qoruma")
+                }
+                if (showAdvanced) {
+                    Spacer(Modifier.height(12.dp))
+                    ProtectionCard(onPerms = { perms.launch(allPerms) })
+                }
+            }
         }
+    }
+}
 
-        // Screen-time usage is collected in the background and shown to the PARENT.
-        // The child only needs to grant "Usage access" if it isn't granted yet.
-        if (!hasAccess) {
-            PermissionCard(
-                onOpenSettings = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
-                onRefresh = { refresh++ }
-            )
-            Spacer(Modifier.height(16.dp))
-        }
-        SettingsCard()
+@Composable
+fun WizProgress(frac: Float) {
+    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF1B2836))) {
+        Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(6.dp).clip(RoundedCornerShape(4.dp)).background(OwlyTeal))
+    }
+}
+
+@Composable
+fun StepHeader(emoji: String, title: String, desc: String) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(emoji, fontSize = 58.sp)
+        Spacer(Modifier.height(14.dp))
+        Text(title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text(desc, color = OwlyMut, fontSize = 14.sp, textAlign = TextAlign.Center, lineHeight = 20.sp)
+    }
+}
+
+@Composable
+fun WizCheck(label: String, done: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(24.dp).clip(RoundedCornerShape(50))
+                .background(if (done) OwlyTeal else Color(0xFF1B2836)),
+            contentAlignment = Alignment.Center
+        ) { if (done) Text("✓", color = Color(0xFF05221D), fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+        Spacer(Modifier.width(12.dp))
+        Text(label, color = if (done) Color.White else OwlyMut, fontSize = 15.sp)
     }
 }
 
