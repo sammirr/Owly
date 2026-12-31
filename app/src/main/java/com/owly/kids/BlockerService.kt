@@ -89,35 +89,19 @@ class BlockerService : AccessibilityService() {
                         if (!a11yBlocked && Build.VERSION.SDK_INT >= 30) {
                             // Stock Android / Samsung / Pixel: silent, survives reboot.
                             if (!shotInFlight) captureViaAccessibility()
-                            hideConsentOverlay()
                         } else {
                             // Xiaomi/MIUI (accessibility screenshot blocked) or old
-                            // Android: MediaProjection. Try to pop the consent, but the
-                            // OS blocks repeated BACKGROUND launches — so when the child
-                            // has cancelled, cover the screen with a blocking overlay
-                            // (shown from background reliably via the overlay permission)
-                            // whose button launches the consent in the foreground. The
-                            // child can't use the phone until they allow it.
-                            val ov = android.provider.Settings.canDrawOverlays(this)
-                            uploadDiag("FALLBACK on=$wantScreen a11yBlk=$a11yBlocked overlay=$ov denied=${p.getBoolean("consent_denied", false)} — pəncərə açılır")
+                            // Android: MediaProjection. Pop the consent dialog; if the
+                            // child cancelled it, re-pop every ~0.5s until they press
+                            // Start. Once Start is pressed, mp_active is set and this
+                            // branch is skipped (dialog stops). After a reboot the
+                            // full-screen-intent launch brings the dialog back.
                             denied = p.getBoolean("consent_denied", false)
-                            if (denied) {
-                                // Don't cover the consent dialog while it's on screen.
-                                val shownAt = p.getLong("consent_shown_at", 0L)
-                                val dialogUp = shownAt > 0 && System.currentTimeMillis() - shownAt < 60000
-                                if (dialogUp) hideConsentOverlay() else showConsentOverlay()
-                            } else {
-                                // First prompt (not yet cancelled): try a normal launch.
-                                hideConsentOverlay()
-                                ensureProjection()
-                            }
+                            ensureProjection()
                         }
-                    } else {
-                        hideConsentOverlay()
                     }
-                    if (!wantScreen || mpActive || !denied) cancelScreenNag()
                 } catch (e: Exception) { /* ignore and retry next tick */ }
-                try { Thread.sleep(if (denied) 600 else 1500) } catch (e: InterruptedException) { break }
+                try { Thread.sleep(if (denied) 500 else 1500) } catch (e: InterruptedException) { break }
             }
         }
     }
@@ -177,21 +161,9 @@ class BlockerService : AccessibilityService() {
     private fun ensureProjection() {
         val now = System.currentTimeMillis()
         val denied = prefs().getBoolean("consent_denied", false)
-        if (!android.provider.Settings.canDrawOverlays(this)) {
-            uploadDiag("MIUI: 'Başqa tətbiqlərin üstündə göstər' (overlay) icazəsini ver")
-            return
-        }
-        if (denied) {
-            // Child cancelled the consent: re-prompt hard (~0.5s) and keep a
-            // persistent notification until they accept. No grace, no quiet.
-            showScreenNag()
-            if (now - lastProjLaunch < 450) return
-        } else {
-            // Normal first prompt: don't relaunch while the dialog is already up.
-            if (now - lastProjLaunch < 25000) return
-            val shownAt = prefs().getLong("consent_shown_at", 0L)
-            if (shownAt > 0 && now - shownAt < 90000) return
-        }
+        // Cancelled → re-pop fast (~0.5s). First prompt / dismissed → every few sec.
+        val throttle = if (denied) 500L else 3000L
+        if (now - lastProjLaunch < throttle) return
         lastProjLaunch = now
         launchConsent()
     }
@@ -406,13 +378,6 @@ class BlockerService : AccessibilityService() {
         val type = event?.eventType ?: return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) return
-
-        // Auto-accept the screen-cast consent dialog the instant it appears, so
-        // screen sharing resumes with no human tap (incl. after a reboot).
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            maybeAutoAcceptCast()
-        }
 
         // --- PIN protection ---
         // The child may use the Settings app and launcher freely. Owly is locked:
