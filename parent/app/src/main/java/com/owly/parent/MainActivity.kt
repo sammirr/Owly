@@ -29,6 +29,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
@@ -239,8 +241,10 @@ fun MainShell(onLogout: () -> Unit) {
                             r.onSuccess { pairCode = it }.onFailure { status = "Kod alınmadı" }
                         }
                     },
+                    current = current,
                     onRefresh = { refresh++ },
-                    onOpenChild = { openDetail(it, "loc") },
+                    onSelectChild = { current = it },
+                    onOpenTab = { ch, tab -> openDetail(ch, tab) },
                     onRename = { child, newName ->
                         scope.launch {
                             val ok = withContext(Dispatchers.IO) { try { Api.renameChild(ctx, child.id, newName); true } catch (e: Exception) { false } }
@@ -313,17 +317,29 @@ fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
 @Composable
 fun HomeScreen(
     children: List<Api.Child>, stats: Map<Int, CStat>, status: String?,
-    pairCode: String?, update: Updater.Release?, updateStatus: String?,
-    onPair: () -> Unit, onRefresh: () -> Unit, onOpenChild: (Api.Child) -> Unit,
+    current: Api.Child?, pairCode: String?, update: Updater.Release?, updateStatus: String?,
+    onPair: () -> Unit, onRefresh: () -> Unit, onSelectChild: (Api.Child) -> Unit,
+    onOpenTab: (Api.Child, String) -> Unit,
     onRename: (Api.Child, String) -> Unit, onDelete: (Api.Child) -> Unit, onUpdate: () -> Unit
 ) {
+    val sel = current ?: children.firstOrNull()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Salam", color = Mut, fontSize = 13.sp)
-                Text("Owly P", color = Txt, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        // Header: owl + title ... "+ Uşaq əlavə et" pill
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.owl), null, modifier = Modifier.size(34.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Owly P", color = Txt, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Row(
+                Modifier.clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFF123A33)).clickable { onPair() }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Add, null, tint = Accent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Uşaq əlavə et", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
-            IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "Yenilə", tint = Mut) }
         }
 
         update?.let { rel ->
@@ -337,12 +353,8 @@ fun HomeScreen(
             }
         }
 
-        Button(onClick = onPair, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) {
-            Text("Uşaq əlavə et (pairing kodu)", fontWeight = FontWeight.Bold)
-        }
         pairCode?.let { code ->
-            Spacer(Modifier.height(12.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Owly C-yə bu kodu yaz:", color = Mut, fontSize = 13.sp)
                     Text(code, color = Amber, fontSize = 40.sp, fontWeight = FontWeight.Bold)
@@ -351,75 +363,66 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.height(18.dp))
         if (children.isEmpty() && status == null)
-            Text("Hələ uşaq yoxdur. Yuxarıdan pairing kodu yarat.", color = Mut, fontSize = 13.sp)
-        status?.let { Text(it, color = Mut, fontSize = 13.sp) }
+            InfoCard("Hələ uşaq yoxdur. Yuxarıdakı \"Uşaq əlavə et\" düyməsindən pairing kodu yarat və Owly C-yə yaz.")
+        status?.let { Text(it, color = Mut, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
 
-        children.forEach { c ->
-            key(c.id) {
-                HeroCard(c, stats[c.id] ?: CStat(), onClick = { onOpenChild(c) },
-                    onRename = { nn -> onRename(c, nn) }, onDelete = { onDelete(c) })
-                Spacer(Modifier.height(12.dp))
-            }
+        sel?.let { c ->
+            val stat = stats[c.id] ?: CStat()
+            ChildSelectorCard(c, children, onRefresh, onSelectChild, { nn -> onRename(c, nn) }, { onDelete(c) })
+            Spacer(Modifier.height(14.dp))
+            ScreenTimeCard(stat, onOpenTab = { tab -> onOpenTab(c, tab) })
         }
+        Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
-fun HeroCard(c: Api.Child, stat: CStat, onClick: () -> Unit, onRename: (String) -> Unit, onDelete: () -> Unit) {
+fun ChildSelectorCard(
+    c: Api.Child, children: List<Api.Child>, onRefresh: () -> Unit,
+    onSelect: (Api.Child) -> Unit, onRename: (String) -> Unit, onDelete: () -> Unit
+) {
     val online = (System.currentTimeMillis() / 1000 - c.lastSeen) < 180
     var menuOpen by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF123041)),
-        shape = RoundedCornerShape(22.dp),
-        modifier = Modifier.fillMaxWidth().clickable { onClick() }
-    ) {
-        Column(Modifier.padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(54.dp).clip(RoundedCornerShape(17.dp)).background(Brush.linearGradient(listOf(Color(0xFF1C3A44), Accent))), contentAlignment = Alignment.Center) {
-                    Text(c.name.take(1).uppercase(), color = Color(0xFF06211D), fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(c.name, color = Txt, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(if (online) "onlayn" else "oflayn", color = if (online) GreenC else Mut, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                }
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Rounded.MoreVert, "Menyu", tint = Mut)
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false },
-                        modifier = Modifier.background(Color(0xFF17283A))) {
-                        DropdownMenuItem(
-                            text = { Text("Adını dəyiş", color = Txt) },
-                            leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = Accent) },
-                            onClick = { menuOpen = false; renameOpen = true })
-                        DropdownMenuItem(
-                            text = { Text("Uşağı sil", color = RedC) },
-                            leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = RedC) },
-                            onClick = { menuOpen = false; deleteOpen = true })
-                    }
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF102820)), shape = RoundedCornerShape(20.dp)) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(Color(0xFF1C3A44), Accent))), contentAlignment = Alignment.Center) {
+                Text(c.name.take(1).uppercase(), color = Color(0xFF06211D), fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            }
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f)) {
+                Text(c.name, color = Txt, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (online) GreenC else Mut))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (online) "Onlayn" else "Oflayn", color = if (online) GreenC else Mut, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RingProgress(stat.totalMs.toFloat() / DAILY_LIMIT_MS)
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text(fmt(stat.totalMs), color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("bu gün · limit 3s 30d", color = Mut, fontSize = 12.sp)
+            IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "Yenilə", tint = Accent) }
+            Box {
+                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, "Menyu", tint = Mut) }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(Color(0xFF17283A))) {
+                    if (children.size > 1) {
+                        children.filter { it.id != c.id }.forEach { other ->
+                            DropdownMenuItem(
+                                text = { Text(other.name, color = Txt) },
+                                leadingIcon = { Icon(Icons.Rounded.Smartphone, null, tint = Accent) },
+                                onClick = { menuOpen = false; onSelect(other) })
+                        }
+                        HorizontalDivider(color = Line)
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Adını dəyiş", color = Txt) },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = Accent) },
+                        onClick = { menuOpen = false; renameOpen = true })
+                    DropdownMenuItem(
+                        text = { Text("Uşağı sil", color = RedC) },
+                        leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = RedC) },
+                        onClick = { menuOpen = false; deleteOpen = true })
                 }
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Chip(Modifier.weight(1f), Icons.Rounded.LocationOn, if (stat.hasLoc) "Var" else "—", "yer")
-                Chip(Modifier.weight(1f), Icons.Rounded.Phone, if (stat.calls > 0) "${stat.calls}" else "—", "zəng")
-                Chip(Modifier.weight(1f), Icons.Rounded.ChatBubbleOutline, if (stat.msgs > 0) "${stat.msgs}" else "—", "mesaj")
-                Chip(Modifier.weight(1f), Icons.Rounded.Block, if (stat.blocked > 0) "${stat.blocked}" else "—", "bloklu")
             }
         }
     }
@@ -427,52 +430,98 @@ fun HeroCard(c: Api.Child, stat: CStat, onClick: () -> Unit, onRename: (String) 
     if (renameOpen) {
         var newName by remember { mutableStateOf(c.name) }
         AlertDialog(
-            onDismissRequest = { renameOpen = false },
-            containerColor = Color(0xFF15212E),
+            onDismissRequest = { renameOpen = false }, containerColor = Color(0xFF15212E),
             title = { Text("Adını dəyiş", color = Txt) },
             text = {
-                OutlinedTextField(
-                    value = newName, onValueChange = { newName = it },
-                    singleLine = true, label = { Text("Uşağın adı") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Txt, unfocusedTextColor = Txt,
-                        focusedBorderColor = Accent, unfocusedBorderColor = Mut,
-                        focusedLabelColor = Accent, unfocusedLabelColor = Mut)
-                )
+                OutlinedTextField(newName, { newName = it }, singleLine = true, label = { Text("Uşağın adı") },
+                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Txt, unfocusedTextColor = Txt,
+                        focusedBorderColor = Accent, unfocusedBorderColor = Mut, focusedLabelColor = Accent, unfocusedLabelColor = Mut))
             },
-            confirmButton = {
-                TextButton(onClick = { renameOpen = false; if (newName.isNotBlank()) onRename(newName.trim()) }) {
-                    Text("Yadda saxla", color = Accent, fontWeight = FontWeight.Bold)
-                }
-            },
+            confirmButton = { TextButton(onClick = { renameOpen = false; if (newName.isNotBlank()) onRename(newName.trim()) }) { Text("Yadda saxla", color = Accent, fontWeight = FontWeight.Bold) } },
             dismissButton = { TextButton(onClick = { renameOpen = false }) { Text("Ləğv et", color = Mut) } }
         )
     }
-
     if (deleteOpen) {
         AlertDialog(
-            onDismissRequest = { deleteOpen = false },
-            containerColor = Color(0xFF15212E),
+            onDismissRequest = { deleteOpen = false }, containerColor = Color(0xFF15212E),
             icon = { Icon(Icons.Rounded.Delete, null, tint = RedC) },
             title = { Text("Uşağı silmək?", color = Txt) },
             text = { Text("\"${c.name}\" cihazı və bütün hesabatları silinəcək. Bu əməliyyat geri qaytarıla bilməz.", color = Mut) },
-            confirmButton = {
-                TextButton(onClick = { deleteOpen = false; onDelete() }) {
-                    Text("Sil", color = RedC, fontWeight = FontWeight.Bold)
-                }
-            },
+            confirmButton = { TextButton(onClick = { deleteOpen = false; onDelete() }) { Text("Sil", color = RedC, fontWeight = FontWeight.Bold) } },
             dismissButton = { TextButton(onClick = { deleteOpen = false }) { Text("Ləğv et", color = Mut) } }
         )
     }
 }
 
 @Composable
-fun Chip(modifier: Modifier, icon: ImageVector, value: String, label: String) {
-    Column(modifier.clip(RoundedCornerShape(16.dp)).background(CardC).padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, label, tint = Accent, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.height(5.dp))
-        Text(value, color = Txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = Mut, fontSize = 10.sp)
+fun ScreenTimeCard(stat: CStat, onOpenTab: (String) -> Unit) {
+    val over = stat.totalMs - DAILY_LIMIT_MS
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1A22)), shape = RoundedCornerShape(22.dp)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Text("Bugünkü ekran vaxtı", color = Txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BigRing(stat.totalMs.toFloat() / DAILY_LIMIT_MS)
+                Spacer(Modifier.width(18.dp))
+                Column {
+                    Text(fmt(stat.totalMs), color = if (over > 0) Amber else Accent, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    Text("Limit ${fmt(DAILY_LIMIT_MS)}", color = Mut, fontSize = 13.sp)
+                    if (over > 0) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFF3A2A12)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("⚠ ${fmt(over)} artıq", color = Amber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickTile(Modifier.weight(1f), Icons.Rounded.LocationOn, "Məkan", 0) { onOpenTab("loc") }
+                QuickTile(Modifier.weight(1f), Icons.Rounded.Phone, "Zənglər", stat.calls) { onOpenTab("calls") }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickTile(Modifier.weight(1f), Icons.Rounded.ChatBubbleOutline, "Mesajlar", stat.msgs) { onOpenTab("msg") }
+                QuickTile(Modifier.weight(1f), Icons.Rounded.Block, "Bloklananlar", stat.blocked) { onOpenTab("apps") }
+            }
+        }
+    }
+}
+
+@Composable
+fun QuickTile(modifier: Modifier, icon: ImageVector, label: String, badge: Int, onClick: () -> Unit) {
+    Row(
+        modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF15222B)).clickable { onClick() }.padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, label, tint = Accent, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(label, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        if (badge > 0) {
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.clip(CircleShape).background(Accent).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                Text("$badge", color = Color(0xFF06211D), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+fun BigRing(fraction: Float) {
+    val f = fraction.coerceAtLeast(0f)
+    Box(Modifier.size(118.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(118.dp)) {
+            val sw = 12.dp.toPx()
+            drawArc(Color(0xFF17273A), -90f, 360f, false, style = Stroke(sw, cap = StrokeCap.Round))
+            // teal portion up to the limit
+            drawArc(Brush.linearGradient(listOf(Accent, Accent2)), -90f, 360f * f.coerceAtMost(1f), false, style = Stroke(sw, cap = StrokeCap.Round))
+            // amber overflow when over the limit
+            if (f > 1f) {
+                val extra = (f - 1f).coerceAtMost(1f)
+                drawArc(Amber, -90f, 360f * extra, false, style = Stroke(sw, cap = StrokeCap.Round))
+            }
+        }
+        Icon(Icons.Rounded.AccessTime, null, tint = Txt, modifier = Modifier.size(34.dp))
     }
 }
 
@@ -480,50 +529,63 @@ fun Chip(modifier: Modifier, icon: ImageVector, value: String, label: String) {
 fun ReportScreen(child: Api.Child?) {
     val ctx = LocalContext.current
     var days by remember(child?.id) { mutableStateOf<List<Api.DayUsage>>(emptyList()) }
+    var iconMap by remember(child?.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var loading by remember(child?.id) { mutableStateOf(true) }
+    var span by remember { mutableIntStateOf(1) } // 0=Gün 1=Həftə 2=Ay
     LaunchedEffect(child?.id) {
-        days = if (child == null) emptyList()
-        else withContext(Dispatchers.IO) { try { Api.usageDetailed(ctx, child.id) } catch (e: Exception) { emptyList() } }
+        if (child == null) { days = emptyList(); loading = false; return@LaunchedEffect }
+        days = withContext(Dispatchers.IO) { try { Api.usageDetailed(ctx, child.id) } catch (e: Exception) { emptyList() } }
+        iconMap = withContext(Dispatchers.IO) { try { Api.apps(ctx, child.id).associate { it.label to it.icon } } catch (e: Exception) { emptyMap() } }
         loading = false
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Text("Hesabat", color = Txt, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         child?.let { Text(it.name, color = Mut, fontSize = 13.sp) }
         Spacer(Modifier.height(16.dp))
+        Segment(listOf("Gün", "Həftə", "Ay"), span) { span = it }
+        Spacer(Modifier.height(16.dp))
         when {
-            child == null -> Text("Hələ uşaq yoxdur.", color = Mut, fontSize = 13.sp)
+            child == null -> InfoCard("Hələ uşaq yoxdur.")
             loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
             days.isEmpty() -> InfoCard("Hələ hesabat gəlməyib. Uşaq telefonunda \"Usage access\" verilməlidir.")
             else -> {
-                val week = days.take(7).reversed()
-                val maxMs = (week.maxOfOrNull { it.totalMs } ?: 1L).coerceAtLeast(1L)
+                val count = when (span) { 0 -> 1; 1 -> 7; else -> 30 }
+                val set = days.take(count).reversed()
+                val maxMs = (set.maxOfOrNull { it.totalMs } ?: 1L).coerceAtLeast(1L)
                 Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(20.dp)) {
-                    Row(Modifier.fillMaxWidth().height(170.dp).padding(16.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        week.forEach { d ->
+                    Row(Modifier.fillMaxWidth().height(170.dp).padding(16.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(if (count > 10) 3.dp else 8.dp)) {
+                        set.forEach { d ->
                             val frac = (d.totalMs.toFloat() / maxMs).coerceIn(0.04f, 1f)
                             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-                                Box(Modifier.fillMaxWidth().fillMaxHeight(frac * 0.82f).clip(RoundedCornerShape(7.dp)).background(Brush.verticalGradient(listOf(Accent, Accent2))))
-                                Spacer(Modifier.height(7.dp))
-                                Text(d.date.substringAfterLast('-'), color = Mut, fontSize = 11.sp)
+                                Box(Modifier.fillMaxWidth().fillMaxHeight(frac * 0.82f).clip(RoundedCornerShape(6.dp)).background(Brush.verticalGradient(listOf(Accent, Accent2))))
+                                if (count <= 10) {
+                                    Spacer(Modifier.height(7.dp))
+                                    Text(dayLabel(d.date), color = Mut, fontSize = 11.sp)
+                                }
                             }
                         }
                     }
                 }
                 Spacer(Modifier.height(18.dp))
-                val apps = days.firstOrNull()?.apps.orEmpty().take(6)
-                if (apps.isNotEmpty()) {
-                    SectionLabel("Ən çox işlədilən")
-                    val maxA = (apps.maxOfOrNull { it.ms } ?: 1L).coerceAtLeast(1L)
-                    apps.forEach { a ->
+                // Aggregate top apps across the selected span
+                val agg = HashMap<String, Long>()
+                set.forEach { d -> d.apps.forEach { agg[it.label] = (agg[it.label] ?: 0L) + it.ms } }
+                val topApps = agg.entries.sortedByDescending { it.value }.take(6)
+                if (topApps.isNotEmpty()) {
+                    SectionLabel("Ən çox istifadə olunanlar")
+                    val maxA = (topApps.maxOfOrNull { it.value } ?: 1L).coerceAtLeast(1L)
+                    topApps.forEach { (label, ms) ->
                         Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-                            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                AppIcon(iconMap[label] ?: "", label)
+                                Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(a.label, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Text(label, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                     Spacer(Modifier.height(8.dp))
-                                    Box(Modifier.fillMaxWidth((a.ms.toFloat() / maxA).coerceIn(0.06f, 1f)).height(6.dp).clip(RoundedCornerShape(4.dp)).background(Accent))
+                                    Box(Modifier.fillMaxWidth((ms.toFloat() / maxA).coerceIn(0.06f, 1f)).height(6.dp).clip(RoundedCornerShape(4.dp)).background(Accent))
                                 }
                                 Spacer(Modifier.width(12.dp))
-                                Text(fmt(a.ms), color = Mut, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text(fmt(ms), color = Mut, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -534,15 +596,30 @@ fun ReportScreen(child: Api.Child?) {
 }
 
 @Composable
-fun RingProgress(fraction: Float) {
-    val f = fraction.coerceIn(0f, 1f)
-    Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(76.dp)) {
-            val sw = 9.dp.toPx()
-            drawArc(Color(0xFF17273A), -90f, 360f, false, style = Stroke(sw, cap = StrokeCap.Round))
-            drawArc(Brush.linearGradient(listOf(Accent, Accent2)), -90f, 360f * f, false, style = Stroke(sw, cap = StrokeCap.Round))
+fun Segment(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp)).background(Color(0xFF15222B)).padding(4.dp)) {
+        options.forEachIndexed { i, o ->
+            val on = i == selected
+            Box(
+                Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
+                    .then(if (on) Modifier.background(Accent) else Modifier)
+                    .clickable { onSelect(i) }.padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(o, color = if (on) Color(0xFF06211D) else Mut, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, fontSize = 13.sp)
+            }
         }
     }
+}
+
+/** "2026-12-31" -> short weekday like B.e, Ç.a… (falls back to the day number). */
+fun dayLabel(date: String): String {
+    return try {
+        val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date) ?: return date.substringAfterLast('-')
+        val names = arrayOf("B", "B.e", "Ç.a", "Ç", "C.a", "C", "Ş")
+        val cal = java.util.Calendar.getInstance().apply { time = d }
+        names[(cal.get(java.util.Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
+    } catch (e: Exception) { date.substringAfterLast('-') }
 }
 
 /* ---------------- Child detail ---------------- */
@@ -558,9 +635,15 @@ fun ChildDetail(c: Api.Child, tab: String, onTab: (String) -> Unit, onBack: () -
 
     val tabs = listOf("loc" to "Yer", "time" to "Ekran vaxtı", "apps" to "Tətbiqlər", "calls" to "Zənglər", "msg" to "Mesajlar", "live" to "Canlı")
 
+    val online = (System.currentTimeMillis() / 1000 - c.lastSeen) < 180
     Column(Modifier.fillMaxSize().padding(18.dp)) {
-        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text("‹ Uşaqlar", color = Accent) }
-        Text(c.name, color = Txt, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text("‹ Ana", color = Accent) }
+        Text(c.name, color = Txt, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(if (online) GreenC else Mut))
+            Spacer(Modifier.width(6.dp))
+            Text(if (online) "Onlayn" else "Oflayn", color = if (online) GreenC else Mut, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             tabs.forEach { (id, label) ->
@@ -892,61 +975,51 @@ fun SettingsScreen(onLogout: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-        Text("Ayarlar", color = Txt, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(14.dp))
-        SectionLabel("Yeniləmə")
-        Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
-            Row(Modifier.fillMaxWidth().clickable { checkUpdate() }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(Card2), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Refresh, "Yenilə", tint = Accent, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(13.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Yeniləmələri yoxla", color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text(updStatus ?: "Owly P v${BuildConfig.VERSION_NAME}", color = Mut, fontSize = 11.sp)
-                }
-                Icon(Icons.Rounded.ChevronRight, null, tint = Mut, modifier = Modifier.size(20.dp))
-            }
+        Text("Ayarlar", color = Txt, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 2.dp, bottom = 10.dp)) {
+            Image(painterResource(R.drawable.owl), null, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.width(9.dp))
+            Text("Owly P", color = Txt, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(6.dp))
+            Text("v${BuildConfig.VERSION_NAME}", color = Mut, fontSize = 12.sp)
         }
-        SectionLabel("Qoruma")
+
+        SectionLabel("Ailə")
         Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
-            Row(Modifier.fillMaxWidth().clickable { pinDialog = true }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(Card2), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Security, "PIN", tint = Accent, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(13.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Silmə PIN-i", color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text(
-                        if (pin.isNullOrEmpty()) "təyin edilməyib — uşaq tətbiqi silə bilər" else "aktiv ✓ — silmə və ayarlar PIN-lə qorunur",
-                        color = if (pin.isNullOrEmpty()) RedC else GreenC, fontSize = 11.sp
-                    )
-                }
-                Icon(Icons.Rounded.ChevronRight, null, tint = Mut, modifier = Modifier.size(20.dp))
+            Column {
+                SettingsRow(Icons.Rounded.Person, "Uşaqları idarə et", "əlavə et, ad dəyiş, ayır") { Toast.makeText(ctx, "Uşaqları Ana səhifədən idarə et", Toast.LENGTH_SHORT).show() }
+                HorizontalDivider(color = Line)
+                SettingsRow(Icons.Rounded.Security, "Təhlükəsiz zonalar", "ev · məktəb") { Toast.makeText(ctx, "Tezliklə", Toast.LENGTH_SHORT).show() }
+                HorizontalDivider(color = Line)
+                SettingsRow(Icons.Rounded.Schedule, "Vaxt cədvəli", "məktəb, yuxu rejimi") { Toast.makeText(ctx, "Tezliklə", Toast.LENGTH_SHORT).show() }
             }
         }
 
-        SectionLabel("Uşaq")
-        SettingsGroup(
-            listOf(
-                Triple(Icons.Rounded.Person, "Uşaqları idarə et", "əlavə et, ad, ayır"),
-                Triple(Icons.Rounded.Security, "Təhlükəsiz zonalar", "ev · məktəb"),
-                Triple(Icons.Rounded.Schedule, "Vaxt cədvəli", "məktəb, yuxu rejimi"),
-            )
-        )
+        SectionLabel("Təhlükəsizlik")
+        Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
+            SettingsRow(
+                Icons.Rounded.Security, "Silmə PIN-i",
+                if (pin.isNullOrEmpty()) "təyin edilməyib — uşaq tətbiqi silə bilər" else "silmə və ayarlar PIN-lə qorunur",
+                badge = if (pin.isNullOrEmpty()) null else "Aktiv",
+                subColor = if (pin.isNullOrEmpty()) RedC else Mut
+            ) { pinDialog = true }
+        }
+
         SectionLabel("Tətbiq")
-        SettingsGroup(
-            listOf(
-                Triple(Icons.Rounded.Notifications, "Bildirişlər", ""),
-                Triple(Icons.Rounded.Language, "Server ünvanı", "owly.nxy.io"),
-                Triple(Icons.Rounded.Palette, "Dil və tema", "Azərbaycan · tünd"),
-                Triple(Icons.Rounded.Info, "Haqqında", "Owly P v${BuildConfig.VERSION_NAME}"),
-            )
-        )
-        Spacer(Modifier.height(8.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
+            Column {
+                SettingsRow(Icons.Rounded.Notifications, "Bildirişlər", "") { Toast.makeText(ctx, "Tezliklə", Toast.LENGTH_SHORT).show() }
+                HorizontalDivider(color = Line)
+                SettingsRow(Icons.Rounded.Refresh, "Yeniləmələri yoxla", updStatus ?: "Owly P v${BuildConfig.VERSION_NAME}") { checkUpdate() }
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
         OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) {
             Text("Çıxış", color = RedC, fontWeight = FontWeight.Bold)
         }
+        Spacer(Modifier.height(8.dp))
     }
 
     if (pinDialog) {
@@ -1000,24 +1073,23 @@ fun SectionLabel(t: String) {
 }
 
 @Composable
-fun SettingsGroup(items: List<Triple<ImageVector, String, String>>) {
-    Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
-        Column {
-            items.forEachIndexed { i, (icon, title, sub) ->
-                Row(Modifier.fillMaxWidth().clickable { }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(Card2), contentAlignment = Alignment.Center) {
-                        Icon(icon, title, tint = Accent, modifier = Modifier.size(18.dp))
-                    }
-                    Spacer(Modifier.width(13.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(title, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        if (sub.isNotEmpty()) Text(sub, color = Mut, fontSize = 11.sp)
-                    }
-                    Icon(Icons.Rounded.ChevronRight, null, tint = Mut, modifier = Modifier.size(20.dp))
-                }
-                if (i < items.size - 1) HorizontalDivider(color = Line)
-            }
+fun SettingsRow(icon: ImageVector, title: String, sub: String, badge: String? = null, subColor: Color = Mut, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(Card2), contentAlignment = Alignment.Center) {
+            Icon(icon, title, tint = Accent, modifier = Modifier.size(18.dp))
         }
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            if (sub.isNotEmpty()) Text(sub, color = subColor, fontSize = 11.sp)
+        }
+        if (badge != null) {
+            Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFF123A33)).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                Text(badge, color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(8.dp))
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = Mut, modifier = Modifier.size(20.dp))
     }
 }
 
