@@ -59,6 +59,11 @@ class BlockerService : AccessibilityService() {
         // are bounced and ask for the parent PIN. Self-install/update is exempt.
         if (protectOn() && !inGrace() && pkg in GUARD_PKGS) {
             lastGuardPkg = pkg
+            // Fastest path: the child TAPS an Owly row/toggle. Catch the click
+            // itself and bounce in the same instant, before Owly's page opens.
+            if (type == AccessibilityEvent.TYPE_VIEW_CLICKED && clickHitsOwly(event.source)) {
+                bounceToPin(); return
+            }
             if (scanAndGuard(pkg)) return
             // Settings lists load asynchronously and the child may scroll Owly
             // into view later, so re-scan for a few seconds after the page opens
@@ -109,6 +114,22 @@ class BlockerService : AccessibilityService() {
             INSTALL_WORDS.any { text.contains(it) } && UNINSTALL_WORDS.none { text.contains(it) }) return false
         bounceToPin()
         return true
+    }
+
+    /**
+     * True if a just-clicked node belongs to Owly: check the node's own subtree
+     * and walk up to 4 ancestors (so tapping the Owly row, its label, or its
+     * on/off toggle all count). Bounded so it stays cheap.
+     */
+    private fun clickHitsOwly(source: AccessibilityNodeInfo?): Boolean {
+        var n = source
+        var up = 0
+        while (n != null && up < 4) {
+            if (collectText(n, budget = intArrayOf(120)).lowercase().contains("owly")) return true
+            n = n.parent
+            up++
+        }
+        return false
     }
 
     /** Re-scan the just-opened guard page a few times (async lists / late load). */
