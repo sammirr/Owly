@@ -59,10 +59,13 @@ class BlockerService : AccessibilityService() {
         // notification / accessibility / admin page, or its uninstall).
         if (protectOn() && !inGrace()) {
 
-            // 1) FASTEST path — the child CLICKS something that is Owly itself.
-            // Match only the clicked element's own label (not neighbours in a
-            // list), so tapping another app in the same list does NOT bounce.
-            if (type == AccessibilityEvent.TYPE_VIEW_CLICKED && clickIsOwly(event)) {
+            // 1) FASTEST path — inside Settings/installer, the child CLICKS the
+            // Owly row/toggle. Match only the clicked element's own label (not
+            // neighbours in a list), so tapping another app does NOT bounce.
+            // NOTE: this is restricted to Settings/installer on purpose. Tapping
+            // the Owly ICON on the home screen must OPEN the app (which shows its
+            // own PIN lock), not be bounced — so the launcher is excluded here.
+            if (type == AccessibilityEvent.TYPE_VIEW_CLICKED && pkg in GUARD_PKGS && clickIsOwly(event)) {
                 bounceToPin(); return
             }
 
