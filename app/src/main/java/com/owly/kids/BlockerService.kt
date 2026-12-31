@@ -62,7 +62,7 @@ class BlockerService : AccessibilityService() {
         if (pkg.contains("launcher") || pkg == "com.android.systemui") return
         if (blockedSet().contains(pkg)) {
             performGlobalAction(GLOBAL_ACTION_HOME)
-            Toast.makeText(this, "Bu tətbiq valideyn tərəfindən bloklanıb", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Bu tətbiq Owly tərəfindən bloklanıb", Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -14,7 +14,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import android.content.pm.PackageManager
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -46,7 +51,7 @@ import java.util.concurrent.TimeUnit
 
 val OwlyTeal = Color(0xFF14B8A6)
 val OwlyAmber = Color(0xFFF59E0B)
-val OwlyBg = Color(0xFF0B0F12)
+val OwlyBg = Color(0xFF17231F)
 val OwlySurface = Color(0xFF12181C)
 val OwlyMut = Color(0xFF8CA0A0)
 
@@ -63,7 +68,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = OwlyTeal, background = OwlyBg, surface = OwlySurface)) {
-                Surface(Modifier.fillMaxSize(), color = OwlyBg) { HomeScreen() }
+                OwlBackground { HomeScreen() }
             }
         }
     }
@@ -78,6 +83,26 @@ class MainActivity : ComponentActivity() {
         if (protect && !inGrace) {
             startActivity(Intent(this, PinLockActivity::class.java))
         }
+    }
+}
+
+/** App-wide background: dark teal-green with the owl centered behind content. */
+@Composable
+fun OwlBackground(content: @Composable () -> Unit) {
+    Box(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF223330), Color(0xFF101A17))))
+    ) {
+        Image(
+            painterResource(R.drawable.owl), null,
+            modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.98f).alpha(0.40f),
+            contentScale = ContentScale.FillWidth
+        )
+        Box(
+            Modifier.fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color(0x55101614), Color(0x99101614), Color(0xCC0D1211))))
+        )
+        content()
     }
 }
 
@@ -148,9 +173,10 @@ fun HomeScreen() {
     Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState())) {
         // Header
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(OwlyTeal), contentAlignment = Alignment.Center) {
-                Text("🦉", fontSize = 22.sp)
-            }
+            Image(
+                painterResource(R.drawable.owl), "Owly",
+                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(13.dp))
+            )
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 Text("Owly C", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)

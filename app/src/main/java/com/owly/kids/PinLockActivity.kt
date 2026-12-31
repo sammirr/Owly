@@ -39,7 +39,7 @@ class PinLockActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = OwlyTeal, background = OwlyBg, surface = OwlySurface)) {
-                Surface(Modifier.fillMaxSize(), color = OwlyBg) {
+                OwlBackground {
                     PinGate(
                         storedPin = prefs().getString("protect_pin", "") ?: "",
                         onSuccess = {
@@ -75,9 +75,9 @@ private fun PinGate(storedPin: String, onSuccess: () -> Unit, onCancel: () -> Un
     ) {
         Text("🔒", fontSize = 48.sp)
         Spacer(Modifier.height(14.dp))
-        Text("Valideyn PIN-i", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("Owly PIN-i", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        Text("Bu dəyişikliyi etmək üçün valideyn PIN-ini daxil et.",
+        Text("Bu dəyişikliyi etmək üçün Owly PIN-ini daxil et.",
             color = OwlyMut, fontSize = 14.sp)
         Spacer(Modifier.height(22.dp))
 

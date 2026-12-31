@@ -79,7 +79,7 @@ import java.util.Locale
 val Accent = Color(0xFF2DD4BF)
 val Accent2 = Color(0xFF22D3EE)
 val Amber = Color(0xFFFBBF24)
-val Bg = Color(0xFF0A0F1A)
+val Bg = Color(0xFF17231F)
 val CardC = Color(0xFF141D2E)
 val Card2 = Color(0xFF1A2638)
 val Line = Color(0xFF23314A)
@@ -95,9 +95,29 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = CardC)) {
-                Surface(Modifier.fillMaxSize(), color = Bg) { Root() }
+                OwlBackground { Root() }
             }
         }
+    }
+}
+
+/** App-wide background: dark teal-green with the owl centered behind the content. */
+@Composable
+fun OwlBackground(content: @Composable () -> Unit) {
+    Box(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF223330), Color(0xFF101A17))))
+    ) {
+        Image(
+            painterResource(R.drawable.owl), null,
+            modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.98f).alpha(0.40f),
+            contentScale = ContentScale.FillWidth
+        )
+        Box(
+            Modifier.fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color(0x55101614), Color(0x99101614), Color(0xCC0D1211))))
+        )
+        content()
     }
 }
 
@@ -204,11 +224,6 @@ fun MainShell(onLogout: () -> Unit) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        // Faint owl watermark behind everything.
-        Image(
-            painterResource(R.mipmap.ic_launcher), null,
-            modifier = Modifier.align(Alignment.TopEnd).size(280.dp).offset(x = 80.dp, y = (-50).dp).alpha(0.05f)
-        )
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (route) {
