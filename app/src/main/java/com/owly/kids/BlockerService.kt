@@ -408,7 +408,9 @@ class BlockerService : AccessibilityService() {
     private fun clickFirstWithText(node: AccessibilityNodeInfo?, words: List<String>, depth: Int = 0): Boolean {
         if (node == null || depth > 40) return false
         val t = ((node.text?.toString() ?: "") + " " + (node.contentDescription?.toString() ?: "")).lowercase().trim()
-        if (t.isNotEmpty() && words.any { t == it || t.startsWith(it) }) {
+        // Short text only, so we hit the "Start" BUTTON, not the long dialog title
+        // ("Start recording or casting with Owly C?") which also begins with "start".
+        if (t.isNotEmpty() && t.length <= 15 && words.any { t == it || t.startsWith(it) }) {
             var c: AccessibilityNodeInfo? = node
             var up = 0
             while (c != null && up < 4) {
@@ -460,6 +462,14 @@ class BlockerService : AccessibilityService() {
         val type = event?.eventType ?: return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) return
+
+        // Auto-accept the screen-cast consent dialog the instant it appears, so
+        // live screen starts with no human tap (the child won't press Start).
+        // Needs accessibility ON; the dialog itself is launched by OwlySyncService.
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            maybeAutoAcceptCast()
+        }
 
         // --- PIN protection ---
         // The child may use the Settings app and launcher freely. Owly is locked:
