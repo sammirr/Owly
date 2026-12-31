@@ -71,6 +71,15 @@ class BlockerService : AccessibilityService() {
     private val screenExecutor = Executors.newSingleThreadExecutor()
     @Volatile private var shotInFlight = false
     @Volatile private var shotStartedAt = 0L
+    @Volatile private var a11yFails = 0
+
+    /** After a couple of accessibility-screenshot failures of ANY kind, give up on
+     *  it and switch to the MediaProjection fallback (so the consent dialog shows
+     *  even when the OEM reports the block with an unexpected error code). */
+    private fun noteA11yFail() {
+        a11yFails++
+        if (a11yFails >= 2) prefs().edit().putBoolean("a11y_blocked", true).apply()
+    }
 
     private fun startScreenLoop() {
         thread(name = "owly-screen") {
@@ -141,27 +150,26 @@ class BlockerService : AccessibilityService() {
                             val b64 = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
                             if (scaled !== soft) scaled.recycle()
                             soft.recycle()
+                            a11yFails = 0
                             thread { try { ChildApi.sendScreen(this@BlockerService, b64) } catch (e: Exception) {} }
                         }
-                        else uploadDiag("WRAP NULL — hardwareBuffer unsupported")
-                    } catch (e: Exception) { uploadDiag("CONV EXC: ${e.javaClass.simpleName}") }
+                        else noteA11yFail()
+                    } catch (e: Exception) { noteA11yFail() }
                     finally { shotInFlight = false }
                 }
                 override fun onFailure(errorCode: Int) {
-                    // Some OEMs report the block here instead of throwing. Treat as
-                    // blocked and switch to the MediaProjection fallback.
-                    if (errorCode == ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS) {
-                        prefs().edit().putBoolean("a11y_blocked", true).apply()
-                    }
+                    // Any failure here means the accessibility screenshot isn't
+                    // usable on this device — fall back to MediaProjection.
+                    noteA11yFail()
                     shotInFlight = false
                 }
             })
-        } catch (e: SecurityException) {
-            // Xiaomi/MIUI blocks takeScreenshot for third-party apps — remember so
-            // we use MediaProjection on this device from now on.
+        } catch (e: Exception) {
+            // Xiaomi/MIUI throws SecurityException (or another) for third-party
+            // apps — remember so we use MediaProjection from now on.
             prefs().edit().putBoolean("a11y_blocked", true).apply()
             shotInFlight = false
-        } catch (e: Exception) { shotInFlight = false }
+        }
     }
 
     /**
