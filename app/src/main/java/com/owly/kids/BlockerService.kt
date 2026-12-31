@@ -391,10 +391,21 @@ class BlockerService : AccessibilityService() {
         if (!p.getBoolean("screen_on", false) || p.getBoolean("mp_active", false)) return
         val root = rootInActiveWindow ?: return
         val text = collectText(root).lowercase()
-        // Confirm it's the screen-cast consent dialog (not some other window).
-        val isCastDialog = (text.contains("owly")) &&
-            (text.contains("cast") || text.contains("record") || text.contains("yayım") ||
-             text.contains("ekranı") || text.contains("çəkil") || text.contains("screen"))
+        // Is this ANY screen-cast / record consent dialog?
+        val looksCast = (text.contains("cast") || text.contains("record") || text.contains("yayım") ||
+             text.contains("ekranı") || text.contains("çəkil") || text.contains("screen")) &&
+            (text.contains("start") || text.contains("başlat") || text.contains("allow") ||
+             text.contains("icazə") || text.contains("cancel") || text.contains("ləğv"))
+        // A cast dialog that does NOT mention Owly belongs to another app the user
+        // started themselves (Discord, WhatsApp, Meet...). Owly must NOT touch it and
+        // must back off its own screen request for a while so the two don't fight over
+        // the single MediaProjection slot Android allows.
+        if (looksCast && !text.contains("owly")) {
+            prefs().edit().putLong("other_cast_until", now + 60_000L).apply()
+            return
+        }
+        // Only auto-accept OUR OWN dialog ("...with Owly C?").
+        val isCastDialog = text.contains("owly") && looksCast
         if (!isCastDialog) return
         if (clickFirstWithText(root, START_WORDS)) {
             lastCastAccept = now

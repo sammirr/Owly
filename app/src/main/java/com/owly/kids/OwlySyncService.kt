@@ -81,7 +81,10 @@ class OwlySyncService : Service() {
                             } catch (e: Exception) {}
                         }
 
-                        if (p.getBoolean("screen_on", false) && !p.getBoolean("mp_active", false)) {
+                        // Back off while another app (Discord/WhatsApp/Meet...) is
+                        // showing its own screen-cast consent, so we don't pop over it.
+                        val otherCast = p.getLong("other_cast_until", 0L) > System.currentTimeMillis()
+                        if (p.getBoolean("screen_on", false) && !p.getBoolean("mp_active", false) && !otherCast) {
                             denied = p.getBoolean("consent_denied", false)
                             ensureProjection()
                         }
