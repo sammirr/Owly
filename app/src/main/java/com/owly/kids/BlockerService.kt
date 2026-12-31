@@ -81,9 +81,13 @@ class BlockerService : AccessibilityService() {
         val text = collectText(root).lowercase()
         if (!text.contains("owly")) return false
 
-        val isInstaller = pkg.contains("packageinstaller")
-        val isDeactivate = DEACTIVATE_WORDS.any { text.contains(it) }
-        if (isInstaller || isDeactivate) {
+        // IMPORTANT: a self-UPDATE also runs in the package installer and shows
+        // "Owly C", so never bounce when the screen is about installing/updating.
+        if (INSTALL_WORDS.any { text.contains(it) } && UNINSTALL_WORDS.none { text.contains(it) }) return false
+
+        val installerRemoval = pkg.contains("packageinstaller") && UNINSTALL_WORDS.any { text.contains(it) }
+        val adminRemoval = DEACTIVATE_WORDS.any { text.contains(it) }
+        if (installerRemoval || adminRemoval) {
             performGlobalAction(GLOBAL_ACTION_BACK)
             performGlobalAction(GLOBAL_ACTION_HOME)
             Toast.makeText(this, "Owly C valideyn qoruması altındadır — silinə bilməz", Toast.LENGTH_SHORT).show()
@@ -128,10 +132,11 @@ class BlockerService : AccessibilityService() {
             "com.miui.securitycenter",
             "com.lbe.security.miui"
         )
-        // Words (lowercase, several locales) that mark an admin-deactivation screen.
-        private val DEACTIVATE_WORDS = listOf(
-            "deactivate", "deaktiv", "deaktivləşdir", "ləğv et",
-            "disable", "administrator", "device admin", "cihaz admin"
-        )
+        // Words that mark an UNINSTALL action (not an install/update).
+        private val UNINSTALL_WORDS = listOf("uninstall", "sil", "qaldır", "remove", "delete")
+        // Words that mark an admin-DEACTIVATION action (not the App-info page).
+        private val DEACTIVATE_WORDS = listOf("deactivate", "deaktiv", "deaktivləşdir", "ləğv et")
+        // Words that mark an install/update screen — never bounce these.
+        private val INSTALL_WORDS = listOf("install", "update", "yenilə", "güncəl", "quraşdır", "replace")
     }
 }
