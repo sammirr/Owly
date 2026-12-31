@@ -10,7 +10,9 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import kotlinx.coroutines.delay
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -28,6 +30,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CallMade
 import androidx.compose.material.icons.rounded.CallMissed
@@ -147,12 +150,14 @@ fun AuthScreen(onDone: () -> Unit) {
 }
 
 /* ---------------- Main shell + bottom nav ---------------- */
+data class CStat(val totalMs: Long = 0, val calls: Int = 0, val msgs: Int = 0, val blocked: Int = 0, val hasLoc: Boolean = false)
+
 @Composable
 fun MainShell(onLogout: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var children by remember { mutableStateOf<List<Api.Child>>(emptyList()) }
-    var totals by remember { mutableStateOf<Map<Int, Long>>(emptyMap()) }
+    var stats by remember { mutableStateOf<Map<Int, CStat>>(emptyMap()) }
     var pairCode by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -169,12 +174,18 @@ fun MainShell(onLogout: () -> Unit) {
         res.onSuccess { list ->
             children = list; status = null
             if (current == null) current = list.firstOrNull()
-            val map = HashMap<Int, Long>()
+            val map = HashMap<Int, CStat>()
             for (c in list) {
-                val t = withContext(Dispatchers.IO) { try { Api.usageDetailed(ctx, c.id).firstOrNull()?.totalMs ?: 0L } catch (e: Exception) { 0L } }
-                map[c.id] = t
+                val s = withContext(Dispatchers.IO) {
+                    val tot = try { Api.usageDetailed(ctx, c.id).firstOrNull()?.totalMs ?: 0L } catch (e: Exception) { 0L }
+                    val ca = try { Api.calls(ctx, c.id).size } catch (e: Exception) { 0 }
+                    val ms = try { Api.messages(ctx, c.id).size } catch (e: Exception) { 0 }
+                    val bl = try { Api.blocked(ctx, c.id).size } catch (e: Exception) { 0 }
+                    CStat(tot, ca, ms, bl, c.lat != null)
+                }
+                map[c.id] = s
             }
-            totals = map
+            stats = map
         }.onFailure { status = "Qoşulmaq alınmadı — server işləyir?" }
     }
     LaunchedEffect(Unit) {
@@ -186,19 +197,26 @@ fun MainShell(onLogout: () -> Unit) {
 
     val navSel = when {
         route == "settings" -> 3
+        route == "report" -> 2
         route == "detail" && detailTab == "loc" -> 1
-        route == "detail" && detailTab == "time" -> 2
-        route == "detail" -> -1   // apps/calls/msg/live: highlight nothing, not Home
+        route == "detail" -> -1   // apps/calls/msg/live: highlight nothing
         else -> 0
     }
 
+    Box(Modifier.fillMaxSize()) {
+        // Faint owl watermark behind everything.
+        Image(
+            painterResource(R.mipmap.ic_launcher), null,
+            modifier = Modifier.align(Alignment.TopEnd).size(280.dp).offset(x = 80.dp, y = (-50).dp).alpha(0.05f)
+        )
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (route) {
                 "settings" -> SettingsScreen(onLogout)
+                "report" -> ReportScreen(current ?: children.firstOrNull())
                 "detail" -> current?.let { ChildDetail(it, detailTab, { detailTab = it }, onBack = { route = "home" }) }
                 else -> HomeScreen(
-                    children = children, totals = totals, status = status,
+                    children = children, stats = stats, status = status,
                     pairCode = pairCode, update = update, updateStatus = updateStatus,
                     onPair = {
                         scope.launch {
@@ -241,10 +259,11 @@ fun MainShell(onLogout: () -> Unit) {
             when (idx) {
                 0 -> route = "home"
                 1 -> openDetail(current ?: children.firstOrNull(), "loc")
-                2 -> openDetail(current ?: children.firstOrNull(), "time")
+                2 -> route = "report"
                 3 -> route = "settings"
             }
         }
+    }
     }
 }
 
@@ -278,7 +297,7 @@ fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
 /* ---------------- Home ---------------- */
 @Composable
 fun HomeScreen(
-    children: List<Api.Child>, totals: Map<Int, Long>, status: String?,
+    children: List<Api.Child>, stats: Map<Int, CStat>, status: String?,
     pairCode: String?, update: Updater.Release?, updateStatus: String?,
     onPair: () -> Unit, onRefresh: () -> Unit, onOpenChild: (Api.Child) -> Unit,
     onRename: (Api.Child, String) -> Unit, onDelete: (Api.Child) -> Unit, onUpdate: () -> Unit
@@ -324,7 +343,7 @@ fun HomeScreen(
 
         children.forEach { c ->
             key(c.id) {
-                HeroCard(c, totals[c.id] ?: 0L, onClick = { onOpenChild(c) },
+                HeroCard(c, stats[c.id] ?: CStat(), onClick = { onOpenChild(c) },
                     onRename = { nn -> onRename(c, nn) }, onDelete = { onDelete(c) })
                 Spacer(Modifier.height(12.dp))
             }
@@ -333,7 +352,7 @@ fun HomeScreen(
 }
 
 @Composable
-fun HeroCard(c: Api.Child, totalMs: Long, onClick: () -> Unit, onRename: (String) -> Unit, onDelete: () -> Unit) {
+fun HeroCard(c: Api.Child, stat: CStat, onClick: () -> Unit, onRename: (String) -> Unit, onDelete: () -> Unit) {
     val online = (System.currentTimeMillis() / 1000 - c.lastSeen) < 180
     var menuOpen by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
@@ -373,18 +392,19 @@ fun HeroCard(c: Api.Child, totalMs: Long, onClick: () -> Unit, onRename: (String
             }
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                RingProgress(totalMs.toFloat() / DAILY_LIMIT_MS)
+                RingProgress(stat.totalMs.toFloat() / DAILY_LIMIT_MS)
                 Spacer(Modifier.width(16.dp))
                 Column {
-                    Text(fmt(totalMs), color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(fmt(stat.totalMs), color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Text("bu gün · limit 3s 30d", color = Mut, fontSize = 12.sp)
                 }
             }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Chip(Modifier.weight(1f), Icons.Rounded.LocationOn, if (c.lat != null) "Var" else "—", "yer")
-                Chip(Modifier.weight(1f), Icons.Rounded.Phone, "—", "zəng")
-                Chip(Modifier.weight(1f), Icons.Rounded.ChatBubbleOutline, "—", "mesaj")
+                Chip(Modifier.weight(1f), Icons.Rounded.LocationOn, if (stat.hasLoc) "Var" else "—", "yer")
+                Chip(Modifier.weight(1f), Icons.Rounded.Phone, if (stat.calls > 0) "${stat.calls}" else "—", "zəng")
+                Chip(Modifier.weight(1f), Icons.Rounded.ChatBubbleOutline, if (stat.msgs > 0) "${stat.msgs}" else "—", "mesaj")
+                Chip(Modifier.weight(1f), Icons.Rounded.Block, if (stat.blocked > 0) "${stat.blocked}" else "—", "bloklu")
             }
         }
     }
@@ -438,6 +458,63 @@ fun Chip(modifier: Modifier, icon: ImageVector, value: String, label: String) {
         Spacer(Modifier.height(5.dp))
         Text(value, color = Txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         Text(label, color = Mut, fontSize = 10.sp)
+    }
+}
+
+@Composable
+fun ReportScreen(child: Api.Child?) {
+    val ctx = LocalContext.current
+    var days by remember(child?.id) { mutableStateOf<List<Api.DayUsage>>(emptyList()) }
+    var loading by remember(child?.id) { mutableStateOf(true) }
+    LaunchedEffect(child?.id) {
+        days = if (child == null) emptyList()
+        else withContext(Dispatchers.IO) { try { Api.usageDetailed(ctx, child.id) } catch (e: Exception) { emptyList() } }
+        loading = false
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+        Text("Hesabat", color = Txt, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        child?.let { Text(it.name, color = Mut, fontSize = 13.sp) }
+        Spacer(Modifier.height(16.dp))
+        when {
+            child == null -> Text("Hələ uşaq yoxdur.", color = Mut, fontSize = 13.sp)
+            loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
+            days.isEmpty() -> InfoCard("Hələ hesabat gəlməyib. Uşaq telefonunda \"Usage access\" verilməlidir.")
+            else -> {
+                val week = days.take(7).reversed()
+                val maxMs = (week.maxOfOrNull { it.totalMs } ?: 1L).coerceAtLeast(1L)
+                Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(20.dp)) {
+                    Row(Modifier.fillMaxWidth().height(170.dp).padding(16.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        week.forEach { d ->
+                            val frac = (d.totalMs.toFloat() / maxMs).coerceIn(0.04f, 1f)
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+                                Box(Modifier.fillMaxWidth().fillMaxHeight(frac * 0.82f).clip(RoundedCornerShape(7.dp)).background(Brush.verticalGradient(listOf(Accent, Accent2))))
+                                Spacer(Modifier.height(7.dp))
+                                Text(d.date.substringAfterLast('-'), color = Mut, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                val apps = days.firstOrNull()?.apps.orEmpty().take(6)
+                if (apps.isNotEmpty()) {
+                    SectionLabel("Ən çox işlədilən")
+                    val maxA = (apps.maxOfOrNull { it.ms } ?: 1L).coerceAtLeast(1L)
+                    apps.forEach { a ->
+                        Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(a.label, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.height(8.dp))
+                                    Box(Modifier.fillMaxWidth((a.ms.toFloat() / maxA).coerceIn(0.06f, 1f)).height(6.dp).clip(RoundedCornerShape(4.dp)).background(Accent))
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Text(fmt(a.ms), color = Mut, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
