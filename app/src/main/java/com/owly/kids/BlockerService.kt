@@ -92,12 +92,9 @@ class BlockerService : AccessibilityService() {
         // never bounce an install/update screen.
         if (INSTALL_WORDS.any { text.contains(it) } && UNINSTALL_WORDS.none { text.contains(it) }) return false
 
-        val danger = UNINSTALL_WORDS.any { text.contains(it) } ||
-            DEACTIVATE_WORDS.any { text.contains(it) } ||
-            FORCESTOP_WORDS.any { text.contains(it) } ||
-            ACCESS_WORDS.any { text.contains(it) }
-        if (!danger) return false
-
+        // Any other Settings/installer screen that mentions Owly is a tampering
+        // gateway — app info, notifications, uninstall, force-stop, device admin,
+        // accessibility, or the apps list. Bounce it and demand the parent PIN.
         performGlobalAction(GLOBAL_ACTION_BACK)
         performGlobalAction(GLOBAL_ACTION_HOME)
         requestPin()
