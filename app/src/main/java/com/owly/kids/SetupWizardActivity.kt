@@ -12,18 +12,27 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,6 +55,21 @@ class SetupWizardActivity : ComponentActivity() {
             }
         }
     }
+}
+
+// Palette matching the approved prototype.
+private val WTeal = Color(0xFF17C4AC)
+private val WTeal2 = Color(0xFF0E9B88)
+private val WGreen = Color(0xFF34D399)
+private val WCard = Color(0xFF121C19)
+private val WLine = Color(0xFF1C2B27)
+private val WMut = Color(0xFF79908B)
+private val WTx = Color(0xFFEAF4F2)
+
+private fun stepIcon(key: String): String = when (key) {
+    "core" -> "🔑"; "overlay" -> "🪟"; "usage" -> "⏱️"; "acc" -> "🛡️"
+    "notif" -> "💬"; "battery" -> "🔋"; "autostart" -> "🔄"; "admin" -> "🔒"; "bgloc" -> "📍"
+    else -> "•"
 }
 
 private data class WizStep(
@@ -284,97 +308,154 @@ fun SetupWizardScreen(onClose: () -> Unit) {
     // still waiting to be acknowledged.
     val allReady = todo.isEmpty() && manualPending.isEmpty()
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
-        Spacer(Modifier.height(8.dp))
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth()) {
+            Spacer(Modifier.weight(1f))
+            Text("Bağla", color = WMut, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onClose() }.padding(horizontal = 10.dp, vertical = 4.dp))
+        }
+        Spacer(Modifier.height(4.dp))
+
+        // Header: owl logo + "Quraşdırma" + device, with the progress ring.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("🛠 Quraşdırma sihirbazı", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            TextButton(onClick = onClose) { Text("Bağla", color = OwlyMut) }
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF0E1714)), contentAlignment = Alignment.Center) {
+                Image(painterResource(R.drawable.owl), "Owly", modifier = Modifier.size(40.dp))
+            }
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Quraşdırma", color = WTx, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                Text(OemGuide.deviceLabel(), color = WMut, fontSize = 12.sp)
+            }
+            ProgressRing(doneCount, total)
         }
-        Text(OemGuide.deviceLabel(), color = OwlyTeal, fontSize = 13.sp)
-        Text("Hazır: $doneCount / $total", color = OwlyMut, fontSize = 13.sp)
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(18.dp))
 
-        // The auto button is driven by the same `todo` bucket, so it shows exactly
-        // while there is a detectable step still to grant.
+        // ⚡ auto button — shows exactly while a detectable step is still to grant.
         if (todo.isNotEmpty()) {
-            Button(
-                onClick = { autoMode = true; autoPassed.clear(); advanceAuto() },
-                modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)
-            ) { Text(if (autoMode) "⚡ Davam edir…" else "⚡ Hamısını hazırla", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
-            Text("Hər addımı sıra ilə açır; ayarlarda üzən bələdçi nə edəcəyini göstərir, sən verib qayıdanda növbətiyə keçir.",
-                color = OwlyMut, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            AutoButton(autoMode) { autoMode = true; autoPassed.clear(); advanceAuto() }
+            Spacer(Modifier.height(4.dp))
+        }
+
+        if (oem == OemGuide.Oem.SAMSUNG && todo.any { it.key == "acc" }) {
             Spacer(Modifier.height(14.dp))
-        }
-
-        if (oem == OemGuide.Oem.SAMSUNG) {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF2A1E0A)), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(bottom = 14.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF241A08)), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.padding(14.dp)) {
-                    Text("⚠ Samsung qeydi", color = OwlyAmber, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Text("Samsung sideload proqramlar üçün accessibility-ni «məhdudlaşdırır». Əvvəlcə Owly-ni açmağa cəhd et (boz çıxacaq), sonra Proqramlar → Owly → ⋮ → «Allow restricted settings» ver. One UI 6.1.1+-da əvvəlcə «Auto Blocker»-i söndür.",
-                        color = Color(0xFFE8D9B8), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                    Text("⚠ Samsung qeydi", color = OwlyAmber, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Samsung sideload proqramlara accessibility-ni «məhdudlaşdırır». Əvvəlcə Owly-ni açmağa cəhd et (boz çıxar), sonra Proqramlar → Owly → ⋮ → «Allow restricted settings» ver. One UI 6.1.1+-da əvvəlcə «Auto Blocker»-i söndür.",
+                        color = Color(0xFFE8D9B8), fontSize = 12.5.sp, modifier = Modifier.padding(top = 6.dp))
                 }
             }
         }
 
-        // To-do list: numbered cards for detectable, not-yet-granted steps only.
-        // `key(s.key)` ties each card's expand/collapse state to the item identity,
-        // so removing one granted step doesn't shift another's open/closed state.
         if (allReady) {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E241C)), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("✓ Hər şey hazırdır", color = OwlyTeal, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text("Bütün icazələr verilib. Owly tam işləyir.", color = OwlyMut, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-                }
-            }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
+            FinishCard()
         } else {
-            todo.forEachIndexed { i, s ->
-                key(s.key) { WizCard(i + 1, s) }
-                Spacer(Modifier.height(10.dp))
+            SectionLabel("Qalan addımlar")
+            todo.forEach { s ->
+                key(s.key) { WizCard(s) }
+                Spacer(Modifier.height(11.dp))
             }
         }
 
-        // Undetectable (manual) steps live in their own small section. Opening one
-        // sets its ack flag so on return it folds into the collapsed/done area and
-        // leaves the screen — "icazə verilən şeylər ekrandan itir".
+        // Undetectable (manual) steps — their own section; opening one acks it so on
+        // return it folds into "Verilənlər" and leaves the screen.
         if (manualPending.isNotEmpty()) {
-            Text("Əl ilə yoxla", color = OwlyMut, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+            SectionLabel("Əl ilə yoxla")
             manualPending.forEach { s ->
                 key(s.key) {
-                    WizCard(null, s.copy(onAction = {
+                    WizCard(s.copy(onAction = {
                         prefs.edit().putBoolean("ack_${s.key}", true).apply()
                         s.onAction()
-                        tick++   // fold it into the done area immediately
+                        tick++
                     }))
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(11.dp))
             }
         }
 
         if (doneList.isNotEmpty()) {
+            SectionLabel("Verilənlər")
             DoneCollapsed(doneList)
-            Spacer(Modifier.height(10.dp))
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(26.dp))
+    }
+}
+
+@Composable
+private fun ProgressRing(done: Int, total: Int) {
+    val frac = if (total > 0) done.toFloat() / total else 0f
+    Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(54.dp)) {
+            val sw = 5.dp.toPx()
+            val inset = sw / 2
+            val arcSize = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+            val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
+            drawArc(WLine, -90f, 360f, false, topLeft, arcSize, style = Stroke(sw))
+            drawArc(WTeal, -90f, 360f * frac, false, topLeft, arcSize, style = Stroke(sw, cap = StrokeCap.Round))
+        }
+        Text("$done/$total", color = WTx, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
+@Composable
+private fun AutoButton(running: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(Brush.horizontalGradient(listOf(WTeal, WTeal2)))
+            .clickable(enabled = !running) { onClick() }
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("⚡", fontSize = 22.sp)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(if (running) "Davam edir…" else "Avtomatik qur", color = Color(0xFF05221D), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Qalan icazələri ardıcıl özü açır", color = Color(0xCC05221D), fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(text.uppercase(), color = WMut, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 20.dp, bottom = 11.dp, start = 2.dp))
+}
+
+@Composable
+private fun FinishCard() {
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E241C)), shape = RoundedCornerShape(20.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1D4A3C))) {
+        Column(Modifier.fillMaxWidth().padding(26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("🎉", fontSize = 38.sp)
+            Text("Hər şey hazırdır", color = WGreen, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 8.dp))
+            Text("Bütün icazələr verildi. Owly tam işləyir.", color = WMut, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
+        }
     }
 }
 
 @Composable
 private fun DoneCollapsed(done: List<WizStep>) {
     var open by remember { mutableStateOf(false) }
-    Card(colors = CardDefaults.cardColors(containerColor = OwlySurface), shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(16.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1714)), shape = RoundedCornerShape(16.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, WLine)) {
+        Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("✓", color = OwlyTeal, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
-                Text("${done.size} icazə verilib", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                Text(if (open) "▲" else "▼", color = OwlyMut, fontSize = 12.sp)
+                Box(Modifier.size(26.dp).clip(CircleShape).background(Color(0x2634D399)), contentAlignment = Alignment.Center) {
+                    Text("✓", color = WGreen, fontSize = 15.sp, fontWeight = FontWeight.Black)
+                }
+                Spacer(Modifier.width(11.dp))
+                Text("İcazə verilib", color = WTx, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("${done.size}", color = WMut, fontSize = 13.sp)
+                Spacer(Modifier.width(8.dp))
+                Text(if (open) "▲" else "▼", color = WMut, fontSize = 11.sp)
             }
             if (open) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 done.forEach { d ->
-                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("✓  ", color = OwlyTeal, fontSize = 13.sp)
+                    Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("✓  ", color = WGreen, fontSize = 13.sp)
                         Text(d.title, color = Color(0xFFCAD6D6), fontSize = 13.sp)
                     }
                 }
@@ -384,34 +465,35 @@ private fun DoneCollapsed(done: List<WizStep>) {
 }
 
 @Composable
-private fun WizCard(index: Int?, s: WizStep) {
+private fun WizCard(s: WizStep) {
     var open by remember { mutableStateOf(false) }
-    val (mark, markColor) = when (s.status) {
-        true -> "✓" to OwlyTeal
-        false -> "✗" to Color(0xFFF87171)
-        null -> "•" to OwlyMut
-    }
-    Card(colors = CardDefaults.cardColors(containerColor = OwlySurface), shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(16.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = WCard), shape = RoundedCornerShape(16.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, WLine)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(mark, color = markColor, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(if (index != null) "$index. ${s.title}" else s.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    Text(s.why, color = OwlyMut, fontSize = 12.sp)
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x2617C4AC)), contentAlignment = Alignment.Center) {
+                    Text(stepIcon(s.key), fontSize = 19.sp)
                 }
-                Text(if (open) "▲" else "▼", color = OwlyMut, fontSize = 12.sp)
+                Spacer(Modifier.width(13.dp))
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { open = !open }) {
+                    Text(s.title, color = WTx, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(s.why, color = WMut, fontSize = 12.sp)
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    Modifier.clip(RoundedCornerShape(11.dp)).background(Color(0x2917C4AC))
+                        .clickable { s.onAction() }.padding(horizontal = 17.dp, vertical = 9.dp)
+                ) { Text(s.actionLabel, color = WTeal, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold) }
             }
-            if (open) {
-                Spacer(Modifier.height(10.dp))
+            if (open && s.steps.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
                 s.steps.forEach { line ->
                     Row(Modifier.padding(bottom = 6.dp)) {
-                        Text("•  ", color = OwlyTeal, fontSize = 13.sp)
+                        Text("•  ", color = WTeal, fontSize = 13.sp)
                         Text(line, color = Color(0xFFCAD6D6), fontSize = 13.sp)
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            Button(onClick = s.onAction, modifier = Modifier.fillMaxWidth()) { Text(s.actionLabel, fontWeight = FontWeight.Bold) }
         }
     }
 }
