@@ -106,6 +106,14 @@ def init_db():
             c.commit()
         except Exception:
             pass
+        # Migration: live-screen is now a TTL (expiry epoch) that the parent keeps
+        # fresh only while actively viewing; it self-expires so the child's consent
+        # dialog never lingers when the parent isn't watching.
+        try:
+            c.execute("ALTER TABLE children ADD COLUMN screen_until INTEGER DEFAULT 0")
+            c.commit()
+        except Exception:
+            pass
         # Migration: remote lock, find-device ring, per-app daily limits.
         for stmt in (
             "ALTER TABLE children ADD COLUMN locked INTEGER DEFAULT 0",
@@ -314,7 +322,10 @@ def child_config(device_token: str):
             return v if v is not None else default
         except (IndexError, KeyError):
             return default
-    screen_on = bool(col("screen_on", 0))
+    # Live screen is ON only while its TTL is still in the future — i.e. while the
+    # parent is actively viewing and keeping it fresh. No sticky flag that can get
+    # stuck "on" and make the consent dialog pop when nobody is watching.
+    screen_on = int(col("screen_until", 0) or 0) > int(time.time())
     locked = bool(col("locked", 0))
     ring_at = int(col("ring_at", 0) or 0)
     raw_limits = col("app_limits", "") or ""
@@ -341,22 +352,33 @@ def child_screen(body: ScreenReq):
     return {"ok": True}
 
 
+SCREEN_TTL = 12   # seconds the live-screen stays on after the last parent heartbeat
+
+
 @app.get("/parent/child/{child_id}/screen")
 def parent_screen(child_id: int, authorization: str = Header(None)):
     parent = parent_by_token(authorization)
     _owned_child(parent["id"], child_id)
     with closing(db()) as c:
+        # Fetching a frame IS the heartbeat: the parent only polls this while the
+        # live view is open, so keep the TTL fresh here. When they close it the
+        # polling stops and the TTL expires within SCREEN_TTL seconds.
+        c.execute("UPDATE children SET screen_until=? WHERE id=?", (int(time.time()) + SCREEN_TTL, child_id))
+        c.commit()
         row = c.execute("SELECT data FROM blobs WHERE child_id=? AND kind='screen'", (child_id,)).fetchone()
     return json.loads(row["data"]) if row else {"img": "", "ts": 0}
 
 
 @app.post("/parent/child/{child_id}/screen_request")
 def parent_screen_request(child_id: int, body: ScreenToggle, authorization: str = Header(None)):
-    """Parent turns live screen on/off; the child polls this flag."""
+    """Parent starts/stops live screen. ON sets a short TTL (kept fresh by the frame
+    poll); OFF clears it immediately so the child stops at once."""
     parent = parent_by_token(authorization)
     _owned_child(parent["id"], child_id)
+    until = (int(time.time()) + SCREEN_TTL) if body.on else 0
     with closing(db()) as c:
-        c.execute("UPDATE children SET screen_on=? WHERE id=?", (1 if body.on else 0, child_id))
+        c.execute("UPDATE children SET screen_until=?, screen_on=? WHERE id=?",
+                  (until, 1 if body.on else 0, child_id))
         c.commit()
     return {"ok": True, "on": body.on}
 
