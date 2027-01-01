@@ -128,7 +128,12 @@ fun SetupWizardScreen(onClose: () -> Unit) {
 
     // Reading `tick` here makes the whole screen recompose on resume, so every
     // status function below re-runs and the checkmarks update live.
-    val coreOk = tick.let { coreGranted(ctx) && OemGuide.postNotifGranted(ctx) }
+    // POST_NOTIFICATIONS is NOT required for the core step: Owly's own
+    // notifications are IMPORTANCE_MIN (hidden) and the foreground service runs
+    // without it, so a denied notification permission must not keep the core
+    // step stuck in "to-do". Core is complete once location + call log + SMS are
+    // granted. requestCore() still asks for POST_NOTIFICATIONS opportunistically.
+    val coreOk = tick.let { coreGranted(ctx) }
 
     // Per-sub-permission diagnostics for the core step, so the core card never
     // lingers "not done" with no explanation of which permission is still missing.
@@ -138,7 +143,6 @@ fun SetupWizardScreen(onClose: () -> Unit) {
             if (!permGranted(Manifest.permission.ACCESS_FINE_LOCATION)) add("Məkan")
             if (!permGranted(Manifest.permission.READ_CALL_LOG)) add("Zəng qeydləri")
             if (!permGranted(Manifest.permission.READ_SMS)) add("Mesajlar")
-            if (Build.VERSION.SDK_INT >= 33 && !OemGuide.postNotifGranted(ctx)) add("Bildiriş")
         }
     }
     val coreSteps = buildList {
