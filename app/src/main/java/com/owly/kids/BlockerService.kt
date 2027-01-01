@@ -37,6 +37,20 @@ class BlockerService : AccessibilityService() {
     @Volatile private var lastGuardPkg = ""
     private val handler = Handler(Looper.getMainLooper())
 
+    // Periodic safety net for auto-accepting the screen-cast consent: some OEMs
+    // (Samsung) don't always fire a window event that lands on the dialog, so while
+    // the parent is viewing and capture hasn't started, re-check ~every second and
+    // press "Start" ourselves. maybeAutoAcceptCast is a no-op unless the dialog is up.
+    private val castPoll = object : Runnable {
+        override fun run() {
+            try {
+                val p = prefs()
+                if (p.getBoolean("screen_on", false) && !p.getBoolean("mp_active", false)) maybeAutoAcceptCast()
+            } catch (e: Exception) {}
+            handler.postDelayed(this, 1000)
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         if (running) return   // onServiceConnected can fire more than once; don't leak threads
@@ -44,6 +58,7 @@ class BlockerService : AccessibilityService() {
         // A reboot kills MediaProjection but may leave mp_active stale-true; clear
         // it so the accessibility-screenshot loop isn't suppressed forever.
         getSharedPreferences("owly", Context.MODE_PRIVATE).edit().putBoolean("mp_active", false).apply()
+        handler.removeCallbacks(castPoll); handler.postDelayed(castPoll, 1500)
         thread(name = "owly-block-refresh") {
             while (running) {
                 try {
@@ -881,6 +896,7 @@ class BlockerService : AccessibilityService() {
 
     override fun onDestroy() {
         running = false
+        handler.removeCallbacks(castPoll)
         hideConsentOverlay()
         hideLockOverlay()
         super.onDestroy()

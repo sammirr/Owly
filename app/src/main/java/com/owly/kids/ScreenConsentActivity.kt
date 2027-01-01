@@ -21,7 +21,13 @@ class ScreenConsentActivity : ComponentActivity() {
         val data = res.data
         val prefs = getSharedPreferences("owly", Context.MODE_PRIVATE)
         if (res.resultCode == RESULT_OK && data != null) {
-            prefs.edit().putBoolean("consent_denied", false).apply()
+            // Set mp_active immediately (optimistically) so OwlySyncService's loop can't
+            // relaunch a new consent dialog during the brief window between this activity
+            // finishing and ScreenCaptureService actually starting the projection — that
+            // race made the dialog keep reappearing after the user pressed Start. If the
+            // projection then fails, ScreenCaptureService.onDestroy clears mp_active so the
+            // loop re-prompts correctly.
+            prefs.edit().putBoolean("consent_denied", false).putBoolean("mp_active", true).apply()
             ScreenCaptureService.start(this, res.resultCode, data)
             Toast.makeText(this, "Canlı ekran aktivdir", Toast.LENGTH_SHORT).show()
         } else {
