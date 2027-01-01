@@ -21,7 +21,9 @@ fun MapView(lat: Double, lng: Double, modifier: Modifier = Modifier) {
                 webViewClient = WebViewClient()
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                setBackgroundColor(0xFF0C1726.toInt())
+                // Transparent so the stylised map backdrop shows through when the
+                // online tiles fail to load (offline / blocked network).
+                setBackgroundColor(0x00000000)
                 loadDataWithBaseURL("https://www.openstreetmap.org/", buildHtml(lat, lng), "text/html", "utf-8", null)
             }
         },
@@ -36,7 +38,7 @@ private fun buildHtml(lat: Double, lng: Double): String = """
 <!DOCTYPE html><html><head>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-<style>html,body{height:100%;margin:0;background:#0c1726}#m{position:absolute;inset:0;background:#0c1726}</style>
+<style>html,body{height:100%;margin:0;background:transparent}#m{position:absolute;inset:0;background:transparent}</style>
 </head><body><div id="m"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>

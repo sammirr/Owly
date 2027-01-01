@@ -759,6 +759,14 @@ fun LocPane(c: Api.Child) {
     val ctx = LocalContext.current
     if (c.lat != null && c.lng != null) {
         Box(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(20.dp))) {
+            // Stylised map backdrop — shown when the live tiles are offline/blank,
+            // so the box always reads as a location view instead of an empty square.
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.map_bg),
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
             MapView(c.lat, c.lng, Modifier.fillMaxSize())
         }
         Spacer(Modifier.height(12.dp))
