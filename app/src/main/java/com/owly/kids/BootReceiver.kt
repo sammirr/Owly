@@ -11,8 +11,9 @@ import android.content.Intent
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         when (intent?.action) {
+            // LOCKED_BOOT_COMPLETED is intentionally not handled: the receiver/service
+            // are not directBootAware, so it would never fire before user unlock.
             Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_LOCKED_BOOT_COMPLETED,
             "android.intent.action.QUICKBOOT_POWERON",
             "com.htc.intent.action.QUICKBOOT_POWERON" ->
                 OwlySyncService.start(context, fromBackground = true)

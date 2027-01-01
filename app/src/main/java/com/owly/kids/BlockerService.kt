@@ -10,11 +10,13 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Base64
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.io.ByteArrayOutputStream
+import java.util.Calendar
 import java.util.concurrent.Executors
 import androidx.core.app.NotificationCompat
 import kotlin.concurrent.thread
@@ -573,8 +575,21 @@ class BlockerService : AccessibilityService() {
         val base = if (cached != null && now - cached.first < 30000) cached.second
         else { val u = UsageRepository.todayUsageForPkg(this, pkg); limitUsageCache[pkg] = now to u; u }
         // Add the live time since the app came to the foreground (usage stats lag).
-        val live = if (pkg == fgPkg && fgSince > 0) now - fgSince else 0L
+        // `base` (UsageStats for today) already includes the current foreground
+        // session, so clamp the live delta to the start of today: this stops the
+        // double-count that tripped the limit at ~2x, and stops an open-across-
+        // midnight session (base resets to ~0 while fgSince is pre-midnight) from
+        // being blocked immediately.
+        val live = if (pkg == fgPkg && fgSince > 0)
+            (now - maxOf(fgSince, startOfToday())).coerceAtLeast(0L) else 0L
         return (base + live) >= limitMin * 60_000L
+    }
+
+    private fun startOfToday(): Long {
+        val c = Calendar.getInstance()
+        c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0)
+        c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0)
+        return c.timeInMillis
     }
 
     private fun notifyLimit() {
@@ -659,10 +674,24 @@ class BlockerService : AccessibilityService() {
         // notification / accessibility / device-admin page, recognised by a
         // tamper action (uninstall, force-stop, deactivate, accessibility toggle)
         // or by the app name repeating (title + buttons/toggles) on that page.
-        val tamper = (UNINSTALL_WORDS + FORCESTOP_WORDS + DEACTIVATE_WORDS + ACCESS_WORDS)
-            .any { text.contains(it) }
-        if (tamper || owly >= 2) { bounceToPin(); return true }
+        val tamper = (UNINSTALL_WORDS + DEACTIVATE_WORDS + ACCESS_WORDS).any { text.contains(it) } ||
+            // Force-stop words ("stop"/"dayandır") use whole-word matching so they
+            // don't over-match inside unrelated words (e.g. "desktop").
+            FORCESTOP_WORDS.any { wordPresent(text, it) }
+        // Owly's special-access DETAIL pages (display-over-other-apps, usage access,
+        // battery optimization, notification access, device admin) show "owly" once
+        // and no tamper verb, so add their page keywords to the gate.
+        val permPage = PERM_WORDS.any { text.contains(it) }
+        if (tamper || permPage || owly >= 2) { bounceToPin(); return true }
         return false
+    }
+
+    /** Whole-word presence test (letter boundaries); for multi-word phrases falls
+     *  back to a plain substring check. */
+    private fun wordPresent(text: String, w: String): Boolean {
+        if (w.contains(' ')) return text.contains(w)
+        val re = Regex("(^|[^\\p{L}])" + Regex.escape(w) + "([^\\p{L}]|$)")
+        return re.containsMatchIn(text)
     }
 
     private fun countOf(haystack: String, needle: String): Int {
@@ -686,23 +715,32 @@ class BlockerService : AccessibilityService() {
         val announced = event.text?.joinToString(" ")?.lowercase() ?: ""
         if (announced.contains("owly")) return true
         val n = event.source ?: return false
+        // Scan the clicked node and a couple of descendant levels (icon + label +
+        // their wrappers), not just direct children — some launchers/Settings rows
+        // nest the label one or two levels below the clickable row.
+        return nodeSubtreeText(n, 0).lowercase().contains("owly")
+    }
+
+    private fun nodeSubtreeText(n: AccessibilityNodeInfo?, depth: Int, budget: IntArray = intArrayOf(60)): String {
+        if (n == null || depth > 3 || budget[0] <= 0) return ""
+        budget[0]--
         val sb = StringBuilder()
         n.text?.let { sb.append(it).append(' ') }
         n.contentDescription?.let { sb.append(it).append(' ') }
-        for (i in 0 until n.childCount) {
-            val c = n.getChild(i) ?: continue
-            c.text?.let { sb.append(it).append(' ') }
-            c.contentDescription?.let { sb.append(it).append(' ') }
-        }
-        return sb.toString().lowercase().contains("owly")
+        for (i in 0 until n.childCount) sb.append(nodeSubtreeText(n.getChild(i), depth + 1, budget))
+        return sb.toString()
     }
 
     /** Re-scan the just-opened guard page a few times (async lists / late load). */
+    private val rescanToken = Any()
     private fun armRescans(pkg: String) {
+        // Cancel any still-pending rescans from a previous page before arming new
+        // ones, so they don't pile up across rapid window changes.
+        handler.removeCallbacksAndMessages(rescanToken)
         for (d in longArrayOf(150L, 350L, 600L, 900L, 1300L, 1800L, 2400L)) {
-            handler.postDelayed({
+            handler.postAtTime({
                 if (protectOn() && !inGrace() && lastGuardPkg == pkg) scanAndGuard(pkg)
-            }, d)
+            }, rescanToken, SystemClock.uptimeMillis() + d)
         }
     }
 
@@ -772,6 +810,13 @@ class BlockerService : AccessibilityService() {
         private val FORCESTOP_WORDS = listOf("force stop", "force-stop", "məcburi dayandır", "dayandır", "stop")
         // Accessibility toggle screen (so the child can't turn the guard off).
         private val ACCESS_WORDS = listOf("accessibility", "əlçatım", "əlçatan")
+        // Owly's special-access detail pages (EN + AZ). These pages show "owly" once
+        // and no tamper verb, so they are gated by keyword.
+        private val PERM_WORDS = listOf(
+            "display over other apps", "appear on top", "draw over", "usage access",
+            "usage data access", "battery", "notification access", "device admin",
+            "üstündə", "üstdə göstər", "istifadə icazəsi", "istifadəyə giriş",
+            "batareya", "bildiriş icazəsi", "bildirişə giriş", "cihaz admin")
         // Words that mark an install/update screen — never bounce these.
         private val INSTALL_WORDS = listOf("install", "update", "yenilə", "güncəl", "quraşdır", "replace")
         // Confirm button on the MediaProjection consent dialog (auto-clicked).

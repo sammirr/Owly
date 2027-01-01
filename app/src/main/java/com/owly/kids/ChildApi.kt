@@ -30,15 +30,19 @@ object ChildApi {
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
         }
-        conn.outputStream.use { it.write(body.toString().toByteArray()) }
-        val code = conn.responseCode
-        val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
-            ?.bufferedReader()?.use { it.readText() } ?: ""
-        if (code !in 200..299) {
-            val detail = try { JSONObject(text).optString("detail", text) } catch (e: Exception) { text }
-            throw ApiException(detail.ifBlank { "Xəta ($code)" })
+        try {
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) {
+                val detail = try { JSONObject(text).optString("detail", text) } catch (e: Exception) { text }
+                throw ApiException(detail.ifBlank { "Xəta ($code)" })
+            }
+            return text
+        } finally {
+            try { conn.disconnect() } catch (e: Exception) {}
         }
-        return text
     }
 
     /** Binds with the pairing code; on success stores the device token. */
@@ -81,8 +85,9 @@ object ChildApi {
      */
     fun fetchBlocked(ctx: Context): Set<String>? {
         val token = deviceToken(ctx) ?: return null
+        var conn: HttpURLConnection? = null
         return try {
-            val conn = (URL(baseUrl(ctx) + "/child/blocked?device_token=$token").openConnection() as HttpURLConnection).apply {
+            conn = (URL(baseUrl(ctx) + "/child/blocked?device_token=$token").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"; connectTimeout = 15000; readTimeout = 15000
             }
             if (conn.responseCode !in 200..299) return null
@@ -92,6 +97,7 @@ object ChildApi {
             for (i in 0 until arr.length()) set.add(arr.getString(i))
             set
         } catch (e: Exception) { null }
+        finally { try { conn?.disconnect() } catch (e: Exception) {} }
     }
 
     /**
@@ -101,8 +107,9 @@ object ChildApi {
      */
     fun fetchConfig(ctx: Context): Boolean? {
         val token = deviceToken(ctx) ?: return null
+        var conn: HttpURLConnection? = null
         return try {
-            val conn = (URL(baseUrl(ctx) + "/child/config?device_token=$token").openConnection() as HttpURLConnection).apply {
+            conn = (URL(baseUrl(ctx) + "/child/config?device_token=$token").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"; connectTimeout = 15000; readTimeout = 15000
             }
             if (conn.responseCode !in 200..299) return null
@@ -124,6 +131,7 @@ object ChildApi {
                 .apply()
             protect
         } catch (e: Exception) { null }
+        finally { try { conn?.disconnect() } catch (e: Exception) {} }
     }
 
     /** Whether the parent has requested the live screen (read from prefs). */

@@ -2,6 +2,7 @@ package com.owly.kids
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -76,6 +77,15 @@ class RingActivity : Activity() {
         handler.postDelayed(autoStop, 60_000)
     }
 
+    // singleTask: a repeat ring request is delivered here instead of a new instance.
+    // Re-arm the 60s auto-stop, and resume ringing if a previous cycle already stopped.
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        handler.removeCallbacks(autoStop)
+        if (player == null) startRinging()
+        handler.postDelayed(autoStop, 60_000)
+    }
+
     private fun startRinging() {
         try {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -83,13 +93,19 @@ class RingActivity : Activity() {
             am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
         } catch (e: Exception) {}
         try {
-            var uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            player = MediaPlayer().apply {
-                setDataSource(this@RingActivity, uri)
-                setAudioStreamType(AudioManager.STREAM_ALARM)
-                isLooping = true
-                prepare(); start()
+            // Build into a local and only publish to the field after start() succeeds,
+            // so a failure during prepare/start releases the local instead of leaking it.
+            val mp = MediaPlayer()
+            try {
+                mp.setDataSource(this@RingActivity, uri)
+                mp.setAudioStreamType(AudioManager.STREAM_ALARM)
+                mp.isLooping = true
+                mp.prepare(); mp.start()
+                player = mp
+            } catch (e: Exception) {
+                try { mp.release() } catch (e2: Exception) {}
             }
         } catch (e: Exception) {}
         try {

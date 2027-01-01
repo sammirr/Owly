@@ -34,15 +34,35 @@ android {
                 keyPassword = System.getenv("OWLY_KEY_PASSWORD")
             }
         }
+        // Release uses the SAME keystore secrets as debug, so release APKs install
+        // over earlier (debug-signed) ones without a signature mismatch.
+        create("release") {
+            val ksPath = System.getenv("OWLY_KEYSTORE_PATH")
+            if (ksPath != null && file(ksPath).exists()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("OWLY_STORE_PASSWORD")
+                keyAlias = System.getenv("OWLY_KEY_ALIAS")
+                keyPassword = System.getenv("OWLY_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
+            // Keep minify OFF: R8/proguard would risk stripping Compose/accessibility
+            // classes used reflectively and break the anti-tamper service.
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Sign release with the stable keystore when available, otherwise fall
+            // back to the debug key so the APK is still signed and installable.
+            val ksPath = System.getenv("OWLY_KEYSTORE_PATH")
+            signingConfig = if (ksPath != null && file(ksPath).exists())
+                signingConfigs.getByName("release")
+            else
+                signingConfigs.getByName("debug")
         }
     }
     compileOptions {

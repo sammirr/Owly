@@ -46,7 +46,7 @@ jobs:
           OWLY_KEY_PASSWORD: ${{ secrets.OWLY_KEY_PASSWORD }}
         run: |
           gradle wrapper --gradle-version 8.9
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Build parent (Owly P)
         working-directory: parent
@@ -61,7 +61,7 @@ jobs:
       - name: Collect APKs
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/owly-child.apk
+          cp app/build/outputs/apk/release/app-release.apk out/owly-child.apk
           cp parent/app/build/outputs/apk/debug/app-debug.apk out/owly-parent.apk
 
       - name: Upload APKs (artifact)

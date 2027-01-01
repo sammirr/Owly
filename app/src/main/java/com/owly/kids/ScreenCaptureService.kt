@@ -58,7 +58,10 @@ class ScreenCaptureService : Service() {
             // without a new consent; idle out.
             stopSelf()
         }
-        return START_STICKY
+        // START_NOT_STICKY: a null-intent system restart has no projection token, so
+        // it could only flash the foreground notification and stopSelf. Don't ask the
+        // system to recreate us; OwlySyncService re-requests projection when needed.
+        return START_NOT_STICKY
     }
 
     private fun startProjection(code: Int, data: Intent) {
@@ -95,13 +98,23 @@ class ScreenCaptureService : Service() {
         running = true
         thread(name = "owly-screen-upload") {
             var tick = 0
+            var offSince = 0L
             while (running) {
                 try {
                     // Refresh the screen_on flag every ~4.5s so the parent can start
                     // viewing within a few seconds (instead of waiting for the 15s loop).
                     if (tick % 3 == 0) { try { ChildApi.fetchConfig(this) } catch (e: Exception) {} }
                     if (ChildApi.screenRequested(this)) {
+                        offSince = 0L
                         grabFrame()?.let { ChildApi.sendScreen(this, it) }
+                    } else {
+                        // Parent turned screen sharing off. Stop capturing after a short
+                        // grace (a flag may briefly drop between polls) so the projection,
+                        // virtual display, image reader and the "screen is being shown"
+                        // notification don't leak and we stop capturing the screen.
+                        val now = System.currentTimeMillis()
+                        if (offSince == 0L) offSince = now
+                        else if (now - offSince >= 4000L) { stopSelf(); break }
                     }
                 } catch (e: Exception) {}
                 tick++

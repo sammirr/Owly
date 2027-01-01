@@ -68,6 +68,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -183,7 +186,9 @@ fun MainShell(onLogout: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var children by remember { mutableStateOf<List<Api.Child>>(emptyList()) }
-    var stats by remember { mutableStateOf<Map<Int, CStat>>(emptyMap()) }
+    // Per-child stats kept in a snapshot map so they update incrementally and survive
+    // cancel/restart of the fetch loop (a 30s tick or any user action bumps refresh).
+    val stats = remember { mutableStateMapOf<Int, CStat>() }
     var pairCode by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -201,25 +206,36 @@ fun MainShell(onLogout: () -> Unit) {
             children = list; status = null
             // Keep the selected child but refresh its object (locked / online state).
             current = list.find { it.id == current?.id } ?: list.firstOrNull()
-            val map = HashMap<Int, CStat>()
-            for (c in list) {
-                val s = withContext(Dispatchers.IO) {
-                    val tot = try { Api.usageDetailed(ctx, c.id).firstOrNull()?.totalMs ?: 0L } catch (e: Exception) { 0L }
-                    val ca = try { Api.calls(ctx, c.id).size } catch (e: Exception) { 0 }
-                    val ms = try { Api.messages(ctx, c.id).size } catch (e: Exception) { 0 }
-                    val bl = try { Api.blocked(ctx, c.id).size } catch (e: Exception) { 0 }
-                    CStat(tot, ca, ms, bl, c.lat != null)
-                }
-                map[c.id] = s
+        }.onFailure { e ->
+            // On an expired/invalid token, clear it and drop back to the sign-in screen
+            // instead of stranding the user on an empty home with a generic error.
+            if (e is Api.ApiException && e.code == 401) onLogout()
+            else status = "Qoşulmaq alınmadı — server işləyir?"
+        }
+    }
+    // Per-child stats fetched in a separate effect, assigned incrementally as each child
+    // completes, so a slow network or rapid user actions don't leave the tiles at 0/stale.
+    LaunchedEffect(children) {
+        for (c in children) {
+            val s = withContext(Dispatchers.IO) {
+                val tot = try { Api.usageDetailed(ctx, c.id).firstOrNull()?.totalMs ?: 0L } catch (e: Exception) { 0L }
+                val ca = try { Api.calls(ctx, c.id).size } catch (e: Exception) { 0 }
+                val ms = try { Api.messages(ctx, c.id).size } catch (e: Exception) { 0 }
+                val bl = try { Api.blocked(ctx, c.id).size } catch (e: Exception) { 0 }
+                CStat(tot, ca, ms, bl, c.lat != null)
             }
-            stats = map
-        }.onFailure { status = "Qoşulmaq alınmadı — server işləyir?" }
+            stats[c.id] = s
+        }
     }
     // Auto-refresh every 30s so online/offline and stats stay current on their own.
+    // Lifecycle-aware so it pauses while the app is not visible and cancels cleanly.
+    val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(Unit) {
-        while (true) {
-            kotlinx.coroutines.delay(30_000)
-            refresh++
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                kotlinx.coroutines.delay(30_000)
+                refresh++
+            }
         }
     }
     LaunchedEffect(Unit) {
@@ -289,7 +305,9 @@ fun MainShell(onLogout: () -> Unit) {
                     onUpdate = {
                         val rel = update ?: return@HomeScreen
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !Updater.canInstall(ctx)) {
-                            ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))); return@HomeScreen
+                            ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName)))
+                            updateStatus = "Naməlum mənbə icazəsini ver, sonra yenidən yenilə"
+                            return@HomeScreen
                         }
                         scope.launch {
                             updateStatus = "Endirilir..."
@@ -465,7 +483,7 @@ fun ChildSelectorCard(
     }
 
     if (renameOpen) {
-        var newName by remember { mutableStateOf(c.name) }
+        var newName by remember(c.id) { mutableStateOf(c.name) }
         AlertDialog(
             onDismissRequest = { renameOpen = false }, containerColor = Color(0xFF15212E),
             title = { Text("Adını dəyiş", color = Txt) },
@@ -605,7 +623,7 @@ fun ReportScreen(child: Api.Child?) {
     var days by remember(child?.id) { mutableStateOf<List<Api.DayUsage>>(emptyList()) }
     var iconMap by remember(child?.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var loading by remember(child?.id) { mutableStateOf(true) }
-    var span by remember { mutableIntStateOf(1) } // 0=Gün 1=Həftə 2=Ay
+    var span by remember(child?.id) { mutableIntStateOf(1) } // 0=Gün 1=Həftə 2=Ay — reset per child
     LaunchedEffect(child?.id) {
         if (child == null) { days = emptyList(); loading = false; return@LaunchedEffect }
         days = withContext(Dispatchers.IO) { try { Api.usageDetailed(ctx, child.id) } catch (e: Exception) { emptyList() } }
@@ -823,13 +841,11 @@ fun AppsPane(c: Api.Child) {
     var limits by remember(c.id) { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var loading by remember(c.id) { mutableStateOf(true) }
     LaunchedEffect(c.id) {
-        // Apps + blocked load independently of limits, so an old backend that
-        // lacks the limits endpoint doesn't wipe the whole app list.
-        val r = withContext(Dispatchers.IO) {
-            try { Pair(Api.apps(ctx, c.id), Api.blocked(ctx, c.id)) }
-            catch (e: Exception) { Pair(emptyList<Api.AppRec>(), emptySet<String>()) }
-        }
-        apps = r.first; blocked = r.second; loading = false
+        // Apps, blocked and limits load in separate try/catch blocks, so a failure
+        // fetching one (e.g. an old backend lacking /blocked) doesn't wipe the others.
+        apps = withContext(Dispatchers.IO) { try { Api.apps(ctx, c.id) } catch (e: Exception) { emptyList() } }
+        blocked = withContext(Dispatchers.IO) { try { Api.blocked(ctx, c.id) } catch (e: Exception) { emptySet() } }
+        loading = false
         limits = withContext(Dispatchers.IO) { try { Api.getLimits(ctx, c.id) } catch (e: Exception) { emptyMap() } }
     }
 
@@ -869,7 +885,7 @@ fun AppsPane(c: Api.Child) {
                     Spacer(Modifier.weight(1f))
                     Text("${blockedApps.size}", color = Mut, fontSize = 12.sp)
                 }
-                blockedApps.forEach { app -> AppRow(app, true, limits[app.pkg] ?: 0, { toggle(app, it) }, { setLimit(app, it) }) }
+                blockedApps.forEach { app -> key(app.pkg) { AppRow(app, true, limits[app.pkg] ?: 0, { toggle(app, it) }, { setLimit(app, it) }) } }
                 Spacer(Modifier.height(8.dp))
             }
 
@@ -879,7 +895,7 @@ fun AppsPane(c: Api.Child) {
                 Text("${openApps.size}", color = Mut, fontSize = 12.sp)
             }
             if (openApps.isEmpty()) Text("Hamısı bloklanıb.", color = Mut, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
-            openApps.forEach { app -> AppRow(app, false, limits[app.pkg] ?: 0, { toggle(app, it) }, { setLimit(app, it) }) }
+            openApps.forEach { app -> key(app.pkg) { AppRow(app, false, limits[app.pkg] ?: 0, { toggle(app, it) }, { setLimit(app, it) }) } }
         }
     }
 }

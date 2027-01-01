@@ -44,6 +44,15 @@ class OwlySyncService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        // At process start capture has not begun yet, so mp_active is always false
+        // here. A crash/kill while capturing can leave it stale-true on disk, which
+        // would make the screen loop skip re-requesting projection forever. Clear it
+        // ourselves on every service creation rather than relying on BlockerService.
+        try { prefs().edit().putBoolean("mp_active", false).apply() } catch (e: Exception) {}
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Started from the background (boot / WorkManager) cannot use the
         // while-in-use "location" FGS type on Android 12+, so it is suppressed there.
@@ -210,8 +219,12 @@ class OwlySyncService : Service() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                // Only add the location type for a foreground start with permission.
-                if (!fromBackground && Syncer.hasLocation(this)) {
+                // Add the location FGS type whenever we hold the permission, INCLUDING
+                // background/boot starts — otherwise after a reboot the service runs
+                // dataSync-only and location stops until the app is reopened. If the OS
+                // rejects the location type for a background start the catch below falls
+                // back to a plain (typeless) startForeground, so sync still survives.
+                if (Syncer.hasLocation(this)) {
                     type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
                 }
                 startForeground(1, notif, type)

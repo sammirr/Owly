@@ -22,9 +22,11 @@ object UsageRepository {
         return try {
             val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
             val now = System.currentTimeMillis()
+            // Probe a 24h window, not 1h: right after boot or just past local midnight
+            // a 1h window can be empty and wrongly report "no usage access".
             val stats = usm.queryUsageStats(
                 UsageStatsManager.INTERVAL_DAILY,
-                now - 1000L * 60 * 60,
+                now - 1000L * 60 * 60 * 24,
                 now
             )
             stats != null && stats.isNotEmpty()

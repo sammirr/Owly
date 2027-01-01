@@ -25,7 +25,13 @@ class OwlyNotificationListener : NotificationListenerService() {
     private val lock = Object()
     private val io = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
-    private var flushScheduled = false
+    @Volatile private var flushScheduled = false
+    private val flushRunnable = Runnable { flush() }
+
+    // Dedup: drop an identical notification re-posted within a short window
+    // (messaging apps re-post the same notification repeatedly on content change).
+    private val recentKeys = HashMap<String, Long>()
+    private val dedupWindowMs = 5000L
 
     private fun prefs() = getSharedPreferences("owly", Context.MODE_PRIVATE)
 
@@ -57,7 +63,17 @@ class OwlyNotificationListener : NotificationListenerService() {
             .put("text", text)     // the message preview
             .put("ts", System.currentTimeMillis())
 
+        val dedupKey = (sbn.key ?: pkg) + "|" + title + "|" + text
+        val nowMs = System.currentTimeMillis()
         synchronized(lock) {
+            val last = recentKeys[dedupKey]
+            if (last != null && nowMs - last < dedupWindowMs) return
+            recentKeys[dedupKey] = nowMs
+            // Prune stale dedup entries so the map can't grow unbounded.
+            if (recentKeys.size > 200) {
+                val it = recentKeys.entries.iterator()
+                while (it.hasNext()) { if (nowMs - it.next().value > dedupWindowMs) it.remove() }
+            }
             buffer.add(item)
             // Flush immediately if the batch is large, else debounce-flush soon.
             if (buffer.size >= 15) { scheduleFlush(0) } else scheduleFlush(8000)
@@ -65,13 +81,27 @@ class OwlyNotificationListener : NotificationListenerService() {
     }
 
     private fun scheduleFlush(delayMs: Long) {
-        if (flushScheduled && delayMs > 0) return
+        if (delayMs <= 0) {
+            // Immediate flush: drop any pending delayed flush so we don't double-fire.
+            handler.removeCallbacks(flushRunnable)
+            flushScheduled = true
+            handler.post(flushRunnable)
+            return
+        }
+        if (flushScheduled) return
         flushScheduled = true
-        handler.postDelayed({ flush() }, delayMs)
+        handler.postDelayed(flushRunnable, delayMs)
     }
 
     private fun flush() {
         flushScheduled = false
+        // Check bound state BEFORE draining the buffer: if we aren't paired yet, keep
+        // the pre-pairing notifications and retry later instead of dropping them.
+        if (ChildApi.deviceToken(applicationContext) == null) {
+            synchronized(lock) { if (buffer.isEmpty()) return }
+            scheduleFlush(30_000)
+            return
+        }
         val batch: List<JSONObject>
         synchronized(lock) {
             if (buffer.isEmpty()) return
@@ -80,13 +110,15 @@ class OwlyNotificationListener : NotificationListenerService() {
         }
         io.execute {
             try {
-                if (ChildApi.deviceToken(applicationContext) == null) return@execute
                 val arr = JSONArray()
                 for (o in batch) arr.put(o)
                 ChildApi.sendItems(applicationContext, "/child/notifications", arr)
             } catch (e: Exception) {
-                // On failure, keep them for the next flush so nothing is lost.
+                // On failure, keep them for the next flush AND schedule a delayed retry
+                // so a flush stays pending while the buffer is non-empty (otherwise the
+                // items sit in memory and are lost if the service dies).
                 synchronized(lock) { buffer.addAll(0, batch) }
+                handler.post { scheduleFlush(30_000) }
             }
         }
     }

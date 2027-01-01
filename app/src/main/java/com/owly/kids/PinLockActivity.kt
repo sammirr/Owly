@@ -3,6 +3,7 @@ package com.owly.kids
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -31,6 +32,9 @@ class PinLockActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Keep the PIN out of screenshots and the Recents preview.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
 
         // Back press: leave to the home screen instead of revealing the guarded page.
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {

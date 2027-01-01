@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -18,6 +19,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
@@ -71,24 +75,104 @@ fun scheduleSync(ctx: android.content.Context) {
 }
 
 class MainActivity : ComponentActivity() {
+    // App-open lock state. The gate is rendered OVER the home content inside this
+    // same activity (not a separate task), so there is no underlying resumed
+    // activity the child can swipe back to, and Home/Recents can't dismiss it to
+    // reveal the guarded screen.
+    private var locked by mutableStateOf(false)
+
+    private fun shouldLock(): Boolean {
+        val p = getSharedPreferences("owly", MODE_PRIVATE)
+        val protect = p.getBoolean("protect_on", false) && !p.getString("protect_pin", "").isNullOrEmpty()
+        val inGrace = p.getLong("protect_grace_until", 0L) > System.currentTimeMillis()
+        return protect && !inGrace
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        locked = shouldLock()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = OwlyTeal, background = OwlyBg, surface = OwlySurface)) {
-                OwlBackground { HomeScreen() }
+                OwlBackground {
+                    HomeScreen()
+                    if (locked) {
+                        // FLAG_SECURE while the PIN is on screen: keep it out of
+                        // screenshots and the Recents preview. Cleared on dismiss.
+                        DisposableEffect(Unit) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+                        }
+                        AppOpenPinGate(
+                            storedPin = getSharedPreferences("owly", MODE_PRIVATE)
+                                .getString("protect_pin", "") ?: "",
+                            onSuccess = {
+                                // 2-minute grace to use the app, then the lock resumes.
+                                getSharedPreferences("owly", MODE_PRIVATE).edit()
+                                    .putLong("protect_grace_until", System.currentTimeMillis() + 120_000).apply()
+                                locked = false
+                            }
+                        )
+                    }
+                }
             }
         }
     }
 
     override fun onStart() {
         super.onStart()
-        // App-open lock: when a PIN is set, opening Owly C requires the parent PIN
-        // (unless within the grace window granted by a recent correct PIN).
-        val p = getSharedPreferences("owly", MODE_PRIVATE)
-        val protect = p.getBoolean("protect_on", false) && !p.getString("protect_pin", "").isNullOrEmpty()
-        val inGrace = p.getLong("protect_grace_until", 0L) > System.currentTimeMillis()
-        if (protect && !inGrace) {
-            startActivity(Intent(this, PinLockActivity::class.java))
+        // Re-evaluate on every foregrounding: gate again once the grace window has
+        // expired, and lift the gate if a grace is currently active.
+        locked = shouldLock()
+    }
+}
+
+/**
+ * App-open PIN gate drawn over the home content. Full-screen and opaque, it
+ * swallows touches to the content behind it so the guarded screen stays hidden.
+ * Fail-closed: a blank stored PIN can never match (the empty input is rejected).
+ */
+@Composable
+private fun AppOpenPinGate(storedPin: String, onSuccess: () -> Unit) {
+    var input by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf(false) }
+
+    Box(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF0A1511), Color(0xFF040B08))))
+            .clickable(enabled = true, onClick = {}),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier.fillMaxSize().padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text("🔒", fontSize = 48.sp)
+            Spacer(Modifier.height(14.dp))
+            Text("Owly PIN-i", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text("Owly C-ni açmaq üçün PIN-i daxil et.", color = OwlyMut, fontSize = 14.sp)
+            Spacer(Modifier.height(22.dp))
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it.take(32); error = false },
+                singleLine = true,
+                isError = error,
+                label = { Text("PIN / parol") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (error) {
+                Spacer(Modifier.height(8.dp))
+                Text("PIN yanlışdır", color = Color(0xFFF87171), fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(22.dp))
+            Button(
+                onClick = { if (input.isNotEmpty() && input == storedPin) onSuccess() else error = true },
+                enabled = input.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().height(50.dp)
+            ) { Text("Təsdiq et", fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -484,6 +568,17 @@ fun ProtectionCard(onPerms: () -> Unit) {
                     context.startActivity(i)
                 }, modifier = Modifier.fillMaxWidth()) { Text("Tətbiq ayarlarını aç") }
             }
+
+            Spacer(Modifier.height(10.dp))
+            // Background location ("Allow all the time"): on Android 10+ this can't be
+            // granted from the in-app prompt, so open the app's location/details page
+            // where the child device can pick it. Without it, background/boot location
+            // fixes return null.
+            Button(onClick = {
+                val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + context.packageName))
+                try { context.startActivity(i) } catch (e: Exception) {}
+            }, modifier = Modifier.fillMaxWidth()) { Text("Arxa planda məkan: «Həmişə icazə ver» seç") }
 
             Spacer(Modifier.height(10.dp))
             Button(onClick = {

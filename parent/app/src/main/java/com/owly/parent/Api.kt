@@ -31,7 +31,11 @@ object Api {
         val locked: Boolean = false
     )
 
-    data class ApiException(val msgText: String) : Exception(msgText)
+    data class ApiException(val msgText: String, val code: Int = 0) : Exception(msgText)
+
+    // Parse a response body as JSON, surfacing a non-JSON 200 as ApiException instead of an uncaught JSONException.
+    private fun parseObj(text: String): JSONObject =
+        try { JSONObject(text) } catch (e: Exception) { throw ApiException("Serverdən düzgün cavab gəlmədi") }
 
     private fun request(ctx: Context, method: String, path: String, body: JSONObject? = null, auth: Boolean = false): String {
         val conn = (URL(baseUrl(ctx) + path).openConnection() as HttpURLConnection).apply {
@@ -50,26 +54,32 @@ object Api {
             ?.bufferedReader()?.use { it.readText() } ?: ""
         if (code !in 200..299) {
             val detail = try { JSONObject(text).optString("detail", text) } catch (e: Exception) { text }
-            throw ApiException(detail.ifBlank { "Xəta ($code)" })
+            throw ApiException(detail.ifBlank { "Xəta ($code)" }, code)
         }
         return text
     }
 
     fun register(ctx: Context, user: String, pass: String): String {
-        val r = JSONObject(request(ctx, "POST", "/parent/register",
+        val r = parseObj(request(ctx, "POST", "/parent/register",
             JSONObject().put("username", user).put("password", pass)))
-        val t = r.getString("token"); setToken(ctx, t); return t
+        val t = r.optString("token", "")
+        if (t.isBlank()) throw ApiException("Token alınmadı")
+        setToken(ctx, t); return t
     }
 
     fun login(ctx: Context, user: String, pass: String): String {
-        val r = JSONObject(request(ctx, "POST", "/parent/login",
+        val r = parseObj(request(ctx, "POST", "/parent/login",
             JSONObject().put("username", user).put("password", pass)))
-        val t = r.getString("token"); setToken(ctx, t); return t
+        val t = r.optString("token", "")
+        if (t.isBlank()) throw ApiException("Token alınmadı")
+        setToken(ctx, t); return t
     }
 
     fun newPairCode(ctx: Context): String {
-        val r = JSONObject(request(ctx, "POST", "/parent/pair/new", JSONObject(), auth = true))
-        return r.getString("code")
+        val r = parseObj(request(ctx, "POST", "/parent/pair/new", JSONObject(), auth = true))
+        val code = r.optString("code", "")
+        if (code.isBlank()) throw ApiException("Kod alınmadı")
+        return code
     }
 
     fun renameChild(ctx: Context, childId: Int, name: String) {
@@ -101,7 +111,7 @@ object Api {
 
     fun children(ctx: Context): List<Child> {
         val r = JSONObject(request(ctx, "GET", "/parent/children", auth = true))
-        val arr: JSONArray = r.getJSONArray("children")
+        val arr: JSONArray = r.optJSONArray("children") ?: JSONArray()
         val out = ArrayList<Child>()
         for (i in 0 until arr.length()) {
             val c = arr.getJSONObject(i)
@@ -143,7 +153,7 @@ object Api {
     /** Recent days of screen time + per-app, most recent day first. */
     fun usageDetailed(ctx: Context, childId: Int): List<DayUsage> {
         val r = JSONObject(request(ctx, "GET", "/parent/child/$childId/usage", auth = true))
-        val arr = r.getJSONArray("usage")
+        val arr = r.optJSONArray("usage") ?: JSONArray()
         val out = ArrayList<DayUsage>()
         for (i in 0 until arr.length()) {
             val u = arr.getJSONObject(i)

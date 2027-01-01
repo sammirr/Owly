@@ -25,11 +25,25 @@ fun MapView(lat: Double, lng: Double, modifier: Modifier = Modifier) {
                 // online tiles fail to load (offline / blocked network).
                 setBackgroundColor(0x00000000)
                 loadDataWithBaseURL("https://www.openstreetmap.org/", buildHtml(lat, lng), "text/html", "utf-8", null)
+                // Remember the rendered coordinates so update doesn't reload every recomposition.
+                tag = "$lat,$lng"
             }
         },
         update = { web ->
-            // Reload when the child's coordinates change so the marker follows.
-            web.loadDataWithBaseURL("https://www.openstreetmap.org/", buildHtml(lat, lng), "text/html", "utf-8", null)
+            // Reload only when the child's coordinates actually change so the marker
+            // follows without flickering / re-fetching tiles on every recomposition.
+            val key = "$lat,$lng"
+            if (web.tag != key) {
+                web.tag = key
+                web.loadDataWithBaseURL("https://www.openstreetmap.org/", buildHtml(lat, lng), "text/html", "utf-8", null)
+            }
+        },
+        onRelease = { web ->
+            // Destroy the WebView when the loc tab leaves composition to avoid leaking
+            // the WebView (and its Activity context).
+            web.loadUrl("about:blank")
+            web.removeAllViews()
+            web.destroy()
         }
     )
 }
