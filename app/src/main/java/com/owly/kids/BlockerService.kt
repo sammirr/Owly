@@ -1,6 +1,9 @@
 package com.owly.kids
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -428,13 +431,46 @@ class BlockerService : AccessibilityService() {
                 continue
             }
             if (!(text.contains("owly") && looksCast)) continue
-            if (clickFirstWithText(root, START_WORDS)) {
+            // Samsung ignores a synthetic ACTION_CLICK on the projection consent
+            // dialog, so dispatch a REAL finger tap on the Start button (needs
+            // canPerformGestures); fall back to ACTION_CLICK for other OEMs.
+            val did = tapStartByGesture(root) || clickFirstWithText(root, START_WORDS)
+            if (did) {
                 lastCastAccept = now
                 prefs().edit().putBoolean("consent_denied", false).apply()
                 hideConsentOverlay()
                 return
             }
         }
+    }
+
+    /** Find the Start button node and dispatch a real finger tap at its centre. */
+    private fun tapStartByGesture(root: AccessibilityNodeInfo): Boolean {
+        val node = findStartNode(root, 0) ?: return false
+        val r = Rect()
+        node.getBoundsInScreen(r)
+        if (r.width() <= 0 || r.height() <= 0) return false
+        val path = Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }
+        return try {
+            dispatchGesture(
+                GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0, 60)).build(),
+                null, null
+            )
+        } catch (e: Exception) { false }
+    }
+
+    /** The Start/confirm button node on the cast dialog (never the Cancel button). */
+    private fun findStartNode(node: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
+        if (node == null || depth > 40) return null
+        val t = ((node.text?.toString() ?: "") + " " + (node.contentDescription?.toString() ?: "")).lowercase().trim()
+        val isCancel = CANCEL_WORDS.any { t.contains(it) }
+        if (t.isNotEmpty() && t.length <= 22 && !isCancel &&
+            START_WORDS.any { t == it || t.startsWith(it) || t.contains(it) }) return node
+        for (i in 0 until node.childCount) {
+            findStartNode(node.getChild(i), depth + 1)?.let { return it }
+        }
+        return null
     }
 
     /**

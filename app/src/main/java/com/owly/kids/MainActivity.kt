@@ -389,6 +389,23 @@ fun HomeScreen() {
                         )
                     }
                 }
+                // Accessibility is what powers blocking, limits AND the auto-start of
+                // live screen. The status pill above only reflects the PIN, so surface
+                // the accessibility state explicitly — if it's off, nothing auto-works.
+                if (!accOk) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .background(Color(0x33FBBF24)).clickable { context.startActivity(Intent(context, SetupWizardActivity::class.java)) }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Warning, null, tint = OwlyAmber, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Accessibility bağlıdır — bloklama və canlı ekran işləmir. Açmaq üçün toxun.",
+                            color = OwlyAmber, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
                 Spacer(Modifier.height(20.dp))
 
                 // Primary: check updates
