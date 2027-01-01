@@ -407,28 +407,33 @@ class BlockerService : AccessibilityService() {
         if (now - lastCastAccept < 700) return
         val p = prefs()
         if (!p.getBoolean("screen_on", false) || p.getBoolean("mp_active", false)) return
-        val root = rootInActiveWindow ?: return
-        val text = collectText(root).lowercase()
-        // Is this ANY screen-cast / record consent dialog?
-        val looksCast = (text.contains("cast") || text.contains("record") || text.contains("yayım") ||
-             text.contains("ekranı") || text.contains("çəkil") || text.contains("screen")) &&
-            (text.contains("start") || text.contains("başlat") || text.contains("allow") ||
-             text.contains("icazə") || text.contains("cancel") || text.contains("ləğv"))
-        // A cast dialog that does NOT mention Owly belongs to another app the user
-        // started themselves (Discord, WhatsApp, Meet...). Owly must NOT touch it and
-        // must back off its own screen request for a while so the two don't fight over
-        // the single MediaProjection slot Android allows.
-        if (looksCast && !text.contains("owly")) {
-            prefs().edit().putLong("other_cast_until", now + 60_000L).apply()
-            return
-        }
-        // Only auto-accept OUR OWN dialog ("...with Owly C?").
-        val isCastDialog = text.contains("owly") && looksCast
-        if (!isCastDialog) return
-        if (clickFirstWithText(root, START_WORDS)) {
-            lastCastAccept = now
-            prefs().edit().putBoolean("consent_denied", false).apply()
-            hideConsentOverlay()
+        // The consent dialog often opens ON TOP of Owly's own PIN-lock window, so
+        // rootInActiveWindow can return the Owly window (behind it) instead of the
+        // dialog. Scan ALL windows (needs flagRetrieveInteractiveWindows) and find the
+        // one that is actually the cast dialog, then press Start in THAT window.
+        val roots = ArrayList<AccessibilityNodeInfo>()
+        rootInActiveWindow?.let { roots.add(it) }
+        try { for (w in windows) { w.root?.let { roots.add(it) } } } catch (e: Exception) {}
+        for (root in roots) {
+            val text = collectText(root).lowercase()
+            val looksCast = (text.contains("cast") || text.contains("record") || text.contains("yayım") ||
+                 text.contains("ekranı") || text.contains("çəkil") || text.contains("screen")) &&
+                (text.contains("start") || text.contains("başlat") || text.contains("paylaş") ||
+                 text.contains("allow") || text.contains("icazə") || text.contains("cancel") || text.contains("ləğv"))
+            // A cast dialog that does NOT mention Owly belongs to another app the user
+            // started themselves (Discord/WhatsApp/Meet). Owly must not touch it and
+            // backs off its own request so they don't fight over the single projection.
+            if (looksCast && !text.contains("owly")) {
+                prefs().edit().putLong("other_cast_until", now + 60_000L).apply()
+                continue
+            }
+            if (!(text.contains("owly") && looksCast)) continue
+            if (clickFirstWithText(root, START_WORDS)) {
+                lastCastAccept = now
+                prefs().edit().putBoolean("consent_denied", false).apply()
+                hideConsentOverlay()
+                return
+            }
         }
     }
 
