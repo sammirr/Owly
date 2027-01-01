@@ -112,6 +112,13 @@ class OwlySyncService : Service() {
     @Volatile private var lastProjLaunch = 0L
     private fun ensureProjection() {
         val now = System.currentTimeMillis()
+        // If the consent dialog is already on screen, do NOT relaunch it — relaunching
+        // recreates ScreenConsentActivity on top of the visible system dialog, which
+        // makes it flicker (appear/disappear) and prevents both the auto-click and the
+        // user from pressing Start. ScreenConsentActivity keeps consent_shown_at fresh
+        // while it is alive and clears it on destroy (i.e. once the dialog is answered).
+        val shownAt = prefs().getLong("consent_shown_at", 0L)
+        if (shownAt > 0 && now - shownAt < 15000L) return
         val denied = prefs().getBoolean("consent_denied", false)
         val throttle = if (denied) 500L else 3000L
         if (now - lastProjLaunch < throttle) return

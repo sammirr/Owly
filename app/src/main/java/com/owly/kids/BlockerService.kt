@@ -421,9 +421,13 @@ class BlockerService : AccessibilityService() {
     private fun clickFirstWithText(node: AccessibilityNodeInfo?, words: List<String>, depth: Int = 0): Boolean {
         if (node == null || depth > 40) return false
         val t = ((node.text?.toString() ?: "") + " " + (node.contentDescription?.toString() ?: "")).lowercase().trim()
-        // Short text only, so we hit the "Start" BUTTON, not the long dialog title
-        // ("Start recording or casting with Owly C?") which also begins with "start".
-        if (t.isNotEmpty() && t.length <= 15 && words.any { t == it || t.startsWith(it) }) {
+        // Short text only (so we hit the "Start" BUTTON, not the long dialog title),
+        // never the Cancel button, and match by CONTAINS so localized labels like
+        // Samsung's "İndi başlayın" (Start now) — which does NOT start with "başla" —
+        // are still recognized.
+        val isCancel = CANCEL_WORDS.any { t.contains(it) }
+        if (t.isNotEmpty() && t.length <= 22 && !isCancel &&
+            words.any { t == it || t.startsWith(it) || t.contains(it) }) {
             var c: AccessibilityNodeInfo? = node
             var up = 0
             while (c != null && up < 4) {
@@ -820,8 +824,11 @@ class BlockerService : AccessibilityService() {
         // Words that mark an install/update screen — never bounce these.
         private val INSTALL_WORDS = listOf("install", "update", "yenilə", "güncəl", "quraşdır", "replace")
         // Confirm button on the MediaProjection consent dialog (auto-clicked).
-        private val START_WORDS = listOf("start now", "start", "başlat", "başla", "icazə ver",
-            "allow", "начать")
+        // Samsung localizes "Start now" as "İndi başlayın", so include "başlayın".
+        private val START_WORDS = listOf("start now", "start", "başlat", "başla", "başlayın",
+            "indi başla", "icazə ver", "allow", "начать")
+        // Cancel/deny buttons on the same dialog — must never be auto-clicked.
+        private val CANCEL_WORDS = listOf("cancel", "ləğv", "iptal", "imtina", "deny", "отмена", "rədd")
         // Items that mark a launcher long-press app-shortcut popup (so we bounce
         // the Owly popup without ever bouncing the plain home screen).
         private val POPUP_WORDS = listOf(
