@@ -132,6 +132,12 @@ fun SetupWizardScreen(onClose: () -> Unit) {
     // Open the settings screen AND float the step-by-step guide over it (except for
     // the two that use a system dialog rather than a Settings list).
     fun go(key: String, guide: List<String>, open: () -> Unit) {
+        // For single-switch / confirm-dialog toggles, once accessibility is ON let
+        // BlockerService flip Owly's own switch automatically when the page opens.
+        if (key in listOf("overlay", "notif", "battery") && isAccessibilityOn(ctx)) {
+            ctx.getSharedPreferences("owly", android.content.Context.MODE_PRIVATE)
+                .edit().putLong("autograntUntil", System.currentTimeMillis() + 12000L).apply()
+        }
         open()
         if (key != "core" && key != "admin" && OverlayGuide.canDraw(ctx)) {
             OverlayGuide.start(ctx, null, null, key, guide.toTypedArray())
@@ -141,14 +147,15 @@ fun SetupWizardScreen(onClose: () -> Unit) {
     val steps = buildList {
         add(WizStep("core", "Əsas icazələr", "Məkan, zəng, mesaj" + if (Build.VERSION.SDK_INT >= 33) ", bildiriş" else "",
             coreOk, listOf("Açılan pəncərədə hamısına «İcazə ver» bas."), emptyList(), "İcazə ver") { requestCore() })
-        add(WizStep("usage", "Ekran vaxtı (Usage access)", "Tətbiq istifadə vaxtını görmək üçün",
-            UsageRepository.hasUsageAccess(ctx), listOf("Siyahıda Owly-ni tap → «İcazə ver» aç."),
-            listOf("Usage access siyahısı", "Owly-ni tap", "İcazəni aç"), "Aç") { go("usage", listOf("Usage access siyahısı", "Owly-ni tap", "İcazəni aç")) { OemGuide.openUsage(ctx) } })
-        // Overlay (display-over-apps) goes BEFORE accessibility so the floating guide
-        // is available for the hardest step (accessibility / restricted settings).
+        // Overlay (display-over-apps) goes EARLY: it is a simple single switch, and once
+        // it is on the floating guide works for every later step (incl. accessibility),
+        // and auto-grant works for notification/battery after accessibility is on.
         add(WizStep("overlay", "Üstdə göstərmə", "Kilid ekranı, xəbərdarlıqlar və sihirbaz bələdçisi üçün",
             OemGuide.canOverlay(ctx), overlaySteps,
             listOf("Üstdə göstər", "Owly-ni tap", "Açarı aç"), "Aç") { go("overlay", listOf("Üstdə göstər", "Owly-ni tap", "Açarı aç")) { OemGuide.openOverlay(ctx) } })
+        add(WizStep("usage", "Ekran vaxtı (Usage access)", "Tətbiq istifadə vaxtını görmək üçün",
+            UsageRepository.hasUsageAccess(ctx), listOf("Siyahıda Owly-ni tap → «İcazə ver» aç."),
+            listOf("Usage access siyahısı", "Owly-ni tap", "İcazəni aç"), "Aç") { go("usage", listOf("Usage access siyahısı", "Owly-ni tap", "İcazəni aç")) { OemGuide.openUsage(ctx) } })
         add(WizStep("acc", "Bloklama (Accessibility)", "Tətbiq bloklama, limit və qoruma üçün — ƏN VACİB",
             isAccessibilityOn(ctx), accSteps,
             listOf("Accessibility", "Owly-ni tap", "Açarı aç"), "Aç") { go("acc", listOf("Accessibility", "Owly-ni tap", "Açarı aç")) { OemGuide.openAccessibility(ctx) } })

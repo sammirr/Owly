@@ -221,7 +221,6 @@ fun HomeScreen() {
     var update by remember { mutableStateOf<Updater.Release?>(null) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var manualStatus by remember { mutableStateOf<String?>(null) }
-    var showAdvanced by remember { mutableStateOf(false) }
 
     fun checkNow() {
         manualStatus = "Yoxlanılır..."
@@ -292,11 +291,11 @@ fun HomeScreen() {
             }
             if (step < 3) Text("Addım ${step + 1} / 4", color = OwlyMut, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             else Column(
-                Modifier.clip(RoundedCornerShape(12.dp)).clickable { showAdvanced = !showAdvanced }.padding(horizontal = 6.dp, vertical = 2.dp),
+                Modifier.clip(RoundedCornerShape(12.dp)).clickable { context.startActivity(Intent(context, SetupWizardActivity::class.java)) }.padding(horizontal = 6.dp, vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(Icons.Filled.Settings, "Ayarlar", tint = Color.White, modifier = Modifier.size(24.dp))
-                Text("Ayarlar", color = OwlyMut, fontSize = 10.sp)
+                Icon(Icons.Filled.Settings, "Sihirbaz", tint = Color.White, modifier = Modifier.size(24.dp))
+                Text("Sihirbaz", color = OwlyMut, fontSize = 10.sp)
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -353,7 +352,10 @@ fun HomeScreen() {
                 WizCheck("Bloklama (Accessibility)", accOk)
                 WizCheck("Silmə qoruması (Device admin)", adminOk)
                 Spacer(Modifier.height(16.dp))
-                ProtectionCard(onPerms = { perms.launch(allPerms) })
+                Button(onClick = { context.startActivity(Intent(context, SetupWizardActivity::class.java)) },
+                    modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) {
+                    Text("🛠  Quraşdırma sihirbazını aç", fontWeight = FontWeight.Bold)
+                }
             }
             else -> {
                 val pinOn = remember(refresh) {
@@ -409,16 +411,8 @@ fun HomeScreen() {
                 ) {
                     Text("🛠  Quraşdırma sihirbazı", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = OwlyTeal)
                 }
-                Spacer(Modifier.height(11.dp))
-
-                // Secondary: permissions & protection
-                OutlinedButton(onClick = { showAdvanced = !showAdvanced }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(15.dp)) {
-                    Text(if (showAdvanced) "İcazələri gizlət" else "İcazələr və qoruma", fontSize = 15.sp)
-                }
-                if (showAdvanced) {
-                    Spacer(Modifier.height(12.dp))
-                    ProtectionCard(onPerms = { perms.launch(allPerms) })
-                }
+                // All permissions are set up through the wizard now — the old flat
+                // permission list was replaced by it to keep things tidy.
                 Spacer(Modifier.height(18.dp))
                 Text("Versiya: v${BuildConfig.VERSION_NAME}", color = OwlyMut, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
                 Spacer(Modifier.height(8.dp))

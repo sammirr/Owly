@@ -386,6 +386,7 @@ class BlockerService : AccessibilityService() {
      * accessibility screenshot API. Only fires while we actually want the screen.
      */
     @Volatile private var lastCastAccept = 0L
+    @Volatile private var lastAutoGrant = 0L
     private fun maybeAutoAcceptCast() {
         val now = System.currentTimeMillis()
         if (now - lastCastAccept < 700) return
@@ -414,6 +415,46 @@ class BlockerService : AccessibilityService() {
             prefs().edit().putBoolean("consent_denied", false).apply()
             hideConsentOverlay()
         }
+    }
+
+    /**
+     * Wizard auto-grant: while the setup wizard is auto-running a permission step it
+     * sets "autograntUntil" in prefs, then opens Owly's own single-switch permission
+     * page (overlay / notification access) or a system "Allow?" confirm (battery). Here
+     * we turn it on: tap the "Allow" confirm if present, else flip Owly's OFF switch.
+     * Gated on the page mentioning "owly" and the short time window, so it can never
+     * touch an unrelated Settings switch.
+     */
+    private fun tryWizardAutoGrant() {
+        val now = System.currentTimeMillis()
+        if (now - lastAutoGrant < 600) return
+        val until = prefs().getLong("autograntUntil", 0L)
+        if (until < now) return
+        val root = rootInActiveWindow ?: return
+        val text = collectText(root).lowercase()
+        if (!text.contains("owly")) return                 // only Owly's own page/dialog
+        // 1) a confirm dialog with an Allow button (battery, notif-access confirm).
+        if (clickFirstWithText(root, ALLOW_WORDS)) { lastAutoGrant = now; return }
+        // 2) Owly's own OFF switch (overlay / notification toggle page).
+        if (tapOffSwitch(root, 0)) { lastAutoGrant = now }
+    }
+
+    /** Find the first OFF checkable/switch node and tap it (or its clickable ancestor). */
+    private fun tapOffSwitch(node: AccessibilityNodeInfo?, depth: Int): Boolean {
+        if (node == null || depth > 40) return false
+        val cls = node.className?.toString() ?: ""
+        if ((node.isCheckable || cls.contains("Switch") || cls.contains("Toggle")) && !node.isChecked) {
+            var c: AccessibilityNodeInfo? = node
+            var up = 0
+            while (c != null && up < 4) {
+                if (c.isClickable) return c.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                c = c.parent; up++
+            }
+        }
+        for (i in 0 until node.childCount) {
+            if (tapOffSwitch(node.getChild(i), depth + 1)) return true
+        }
+        return false
     }
 
     /** Find a node whose text/desc matches one of [words] and click it (or its
@@ -486,6 +527,11 @@ class BlockerService : AccessibilityService() {
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             maybeAutoAcceptCast()
+            // Wizard auto-grant: while the setup wizard is auto-running a step, turn on
+            // Owly's own permission toggle / tap the "Allow" confirm. Gated on an Owly
+            // page + a short time window set by the wizard, so it never fires otherwise.
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) tryWizardAutoGrant()
         }
 
         // --- PIN protection ---
@@ -829,6 +875,8 @@ class BlockerService : AccessibilityService() {
             "indi başla", "icazə ver", "allow", "начать")
         // Cancel/deny buttons on the same dialog — must never be auto-clicked.
         private val CANCEL_WORDS = listOf("cancel", "ləğv", "iptal", "imtina", "deny", "отмена", "rədd")
+        // "Allow"/confirm buttons on permission dialogs (wizard auto-grant).
+        private val ALLOW_WORDS = listOf("allow", "icazə ver", "icazə", "bəli", "ok", "разреш", "yes")
         // Items that mark a launcher long-press app-shortcut popup (so we bounce
         // the Owly popup without ever bouncing the plain home screen).
         private val POPUP_WORDS = listOf(
