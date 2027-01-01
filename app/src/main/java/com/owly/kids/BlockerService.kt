@@ -936,9 +936,10 @@ class BlockerService : AccessibilityService() {
         // Words that mark an install/update screen — never bounce these.
         private val INSTALL_WORDS = listOf("install", "update", "yenilə", "güncəl", "quraşdır", "replace")
         // Confirm button on the MediaProjection consent dialog (auto-clicked).
-        // Samsung localizes "Start now" as "İndi başlayın", so include "başlayın".
+        // Samsung localizes "Start now" as "İndi başlayın" on some One UI builds and
+        // "İndi paylaşın" (Share now) on others, so include both "başlayın" and "paylaş".
         private val START_WORDS = listOf("start now", "start", "başlat", "başla", "başlayın",
-            "indi başla", "icazə ver", "allow", "начать")
+            "indi başla", "paylaş", "paylaşın", "indi paylaş", "share", "icazə ver", "allow", "начать")
         // Cancel/deny buttons on the same dialog — must never be auto-clicked.
         // CRITICAL: the Azerbaijani "Don't allow" ("İcazə vermə") lowercases to
         // "icazə vermə", which contains "icazə ver" and would otherwise match
