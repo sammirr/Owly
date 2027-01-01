@@ -203,21 +203,25 @@ class OwlySyncService : Service() {
     }
 
     private fun startAsForeground(fromBackground: Boolean) {
-        val channelId = "owly_sync"
+        // IMPORTANCE_MIN so the required foreground-service notification has no status
+        // bar icon and sits collapsed at the bottom of the shade — the parent doesn't
+        // want a visible "monitoring active" notice. New channel id because an existing
+        // channel's importance can't be lowered after creation.
+        val channelId = "owly_sync_min"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (nm.getNotificationChannel(channelId) == null) {
-                val ch = NotificationChannel(channelId, "Owly aktiv", NotificationManager.IMPORTANCE_LOW)
+                val ch = NotificationChannel(channelId, "Owly", NotificationManager.IMPORTANCE_MIN)
                 ch.setShowBadge(false)
                 nm.createNotificationChannel(ch)
             }
         }
         val notif: Notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("Owly C aktiv")
-            .setContentText("Owly aktiv")
+            .setContentTitle("Owly")
+            .setContentText("Aktiv")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .build()
 
         // Wrap in try/catch: a disallowed background FGS start (or location type

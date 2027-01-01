@@ -168,21 +168,24 @@ class ScreenCaptureService : Service() {
     }
 
     private fun startAsForeground() {
-        val channelId = "owly_screen"
+        // IMPORTANCE_MIN: no status-bar icon, collapsed at the bottom of the shade.
+        // (Android still shows its OWN unavoidable "screen is being recorded" privacy
+        // indicator while capturing — that one can't be hidden by any app.)
+        val channelId = "owly_screen_min"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (nm.getNotificationChannel(channelId) == null) {
                 nm.createNotificationChannel(
-                    NotificationChannel(channelId, "Owly ekran", NotificationManager.IMPORTANCE_LOW)
+                    NotificationChannel(channelId, "Owly", NotificationManager.IMPORTANCE_MIN)
                         .apply { setShowBadge(false) })
             }
         }
         val notif: Notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("Owly C")
-            .setContentText("Ekran Owly-yə göstərilir")
+            .setContentTitle("Owly")
+            .setContentText("Aktiv")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .build()
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

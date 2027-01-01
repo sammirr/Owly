@@ -243,6 +243,15 @@ fun SetupWizardScreen(onClose: () -> Unit) {
             listOf("İcazələr → Məkan", "Həmişə icazə ver"), "Aç") { go("bgloc", listOf("İcazələr → Məkan", "Həmişə icazə ver")) { OemGuide.openLocation(ctx) } })
     }
 
+    // battery / background-location detection is unreliable on some OEMs (Samsung
+    // "Unrestricted" and "Allow all the time" don't flip the flag we can read), so
+    // they — like autostart — fold into "done" once the user has opened them, even
+    // if we can't confirm the grant. A step is "effectively done" if detected true
+    // OR it is a soft step the user already opened (acknowledged).
+    val softKeys = setOf("battery", "bgloc", "autostart")
+    fun effDone(s: WizStep) = s.status == true || (s.key in softKeys && isAcked(s.key))
+    fun ackSoft(s: WizStep) { if (s.key in softKeys) prefs.edit().putBoolean("ack_${s.key}", true).apply() }
+
     // ⚡ "Do everything": open each remaining step in turn. When the user grants one
     // and returns, we advance to the next automatically (guarded so it never loops:
     // returning WITHOUT granting stops the flow).
@@ -250,7 +259,7 @@ fun SetupWizardScreen(onClose: () -> Unit) {
     var autoWatch by remember { mutableStateOf("") }
     val autoPassed = remember { mutableStateListOf<String>() }
 
-    fun nextNeeded(): WizStep? = steps.firstOrNull { it.status != true && it.key !in autoPassed }
+    fun nextNeeded(): WizStep? = steps.firstOrNull { !effDone(it) && it.key !in autoPassed }
     fun advanceAuto() {
         val n = nextNeeded()
         if (n == null) {
@@ -259,17 +268,18 @@ fun SetupWizardScreen(onClose: () -> Unit) {
             return
         }
         autoWatch = n.key
-        // Opening an undetectable (manual) step during the auto run counts as
+        // Opening a soft / undetectable step during the auto run counts as
         // acknowledging it, so it folds into the done area instead of lingering.
-        if (n.status == null) prefs.edit().putBoolean("ack_${n.key}", true).apply()
+        ackSoft(n)
         n.onAction()
     }
 
     LaunchedEffect(tick) {
         OverlayGuide.stop(ctx)   // back in the wizard → hide the floating hint
         if (autoMode && autoWatch.isNotEmpty()) {
-            // autostart can't be detected, so we pass it after opening it once.
-            if (autoWatch == "autostart" || OverlayGuide.granted(ctx, autoWatch)) {
+            // Soft steps (battery/bgloc/autostart) can't be detected reliably, so we
+            // pass them after opening once; detectable ones need a real grant.
+            if (autoWatch in softKeys || OverlayGuide.granted(ctx, autoWatch)) {
                 if (autoWatch !in autoPassed) autoPassed.add(autoWatch)
                 kotlinx.coroutines.delay(400)
                 advanceAuto()
@@ -289,23 +299,17 @@ fun SetupWizardScreen(onClose: () -> Unit) {
         }
     }
 
-    // ONE consistent model drives the whole screen, so the three buckets, the
-    // header count, the auto button and the "all done" card can never disagree:
-    //   granted  (status == true)        → collapsed "✓ N icazə verilib" line
-    //   todo     (status == false)       → numbered to-do cards
-    //   manual   (status == null)        → "Əl ilə yoxla" section until acked,
-    //                                       then folded into the collapsed area.
-    val granted = steps.filter { it.status == true }
-    val todo = steps.filter { it.status == false }
-    val manual = steps.filter { it.status == null }
-    val manualPending = manual.filter { !isAcked(it.key) }
-    val manualAcked = manual.filter { isAcked(it.key) }
-    val doneList = granted + manualAcked
+    // ONE consistent model drives the whole screen via effDone(), so the buckets,
+    // the header count, the auto button and the "all done" card can never disagree:
+    //   done          → collapsed "✓ N icazə verilib" line (detected OR soft+acked)
+    //   todo          → numbered to-do cards (detectable, not done)
+    //   manualPending → "Əl ilə yoxla" section (autostart not yet acked)
+    val doneList = steps.filter { effDone(it) }
+    val todo = steps.filter { !effDone(it) && it.status != null }
+    val manualPending = steps.filter { !effDone(it) && it.status == null }
 
     val doneCount = doneList.size
     val total = steps.size
-    // "Everything ready" only when nothing is left to do AND no manual step is
-    // still waiting to be acknowledged.
     val allReady = todo.isEmpty() && manualPending.isEmpty()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
@@ -354,7 +358,10 @@ fun SetupWizardScreen(onClose: () -> Unit) {
         } else {
             SectionLabel("Qalan addımlar")
             todo.forEach { s ->
-                key(s.key) { WizCard(s) }
+                // Soft steps (battery/bgloc) fold once opened, since their grant can't
+                // be detected reliably — ack them when the user taps "Aç".
+                val shown = if (s.key in softKeys) s.copy(onAction = { ackSoft(s); s.onAction() }) else s
+                key(s.key) { WizCard(shown) }
                 Spacer(Modifier.height(11.dp))
             }
         }
