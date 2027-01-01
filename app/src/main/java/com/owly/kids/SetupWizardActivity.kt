@@ -235,8 +235,51 @@ fun SetupWizardScreen(onClose: () -> Unit) {
             }
         }
 
-        steps.forEachIndexed { i, s -> WizCard(i + 1, s); Spacer(Modifier.height(10.dp)) }
+        // port2port-style tidy layout: only the steps still to do show as numbered
+        // cards; everything already granted collapses into one "✓ Hazır" line.
+        val pending = steps.filter { it.status != true }
+        val done = steps.filter { it.status == true }
+
+        if (pending.isEmpty()) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E241C)), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("✓ Hər şey hazırdır", color = OwlyTeal, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text("Bütün icazələr verilib. Owly tam işləyir.", color = OwlyMut, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        } else {
+            pending.forEachIndexed { i, s -> WizCard(i + 1, s); Spacer(Modifier.height(10.dp)) }
+        }
+
+        if (done.isNotEmpty()) {
+            DoneCollapsed(done)
+            Spacer(Modifier.height(10.dp))
+        }
         Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun DoneCollapsed(done: List<WizStep>) {
+    var open by remember { mutableStateOf(false) }
+    Card(colors = CardDefaults.cardColors(containerColor = OwlySurface), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("✓", color = OwlyTeal, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
+                Text("${done.size} icazə verilib", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                Text(if (open) "▲" else "▼", color = OwlyMut, fontSize = 12.sp)
+            }
+            if (open) {
+                Spacer(Modifier.height(8.dp))
+                done.forEach { d ->
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("✓  ", color = OwlyTeal, fontSize = 13.sp)
+                        Text(d.title, color = Color(0xFFCAD6D6), fontSize = 13.sp)
+                    }
+                }
+            }
+        }
     }
 }
 
