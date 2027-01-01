@@ -401,6 +401,16 @@ fun HomeScreen() {
                 }
                 Spacer(Modifier.height(11.dp))
 
+                // Setup wizard: detects the phone's OEM and guides each permission.
+                Button(
+                    onClick = { context.startActivity(Intent(context, SetupWizardActivity::class.java)) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E2A26)),
+                    modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(15.dp)
+                ) {
+                    Text("🛠  Quraşdırma sihirbazı", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = OwlyTeal)
+                }
+                Spacer(Modifier.height(11.dp))
+
                 // Secondary: permissions & protection
                 OutlinedButton(onClick = { showAdvanced = !showAdvanced }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(15.dp)) {
                     Text(if (showAdvanced) "İcazələri gizlət" else "İcazələr və qoruma", fontSize = 15.sp)

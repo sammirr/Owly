@@ -59,6 +59,12 @@
         </activity>
 
         <activity
+            android:name=".SetupWizardActivity"
+            android:exported="false"
+            android:label="Quraşdırma sihirbazı"
+            android:theme="@style/Theme.Owly" />
+
+        <activity
             android:name=".PinLockActivity"
             android:exported="false"
             android:excludeFromRecents="true"
