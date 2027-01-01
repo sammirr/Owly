@@ -98,22 +98,28 @@ class ScreenCaptureService : Service() {
         running = true
         thread(name = "owly-screen-upload") {
             var tick = 0
+            var offSince = 0L
             while (running) {
                 try {
-                    val viewing = ChildApi.screenRequested(this)
-                    // Keep the projection ALIVE once granted and only SEND frames while
-                    // the parent is viewing. Android blocks apps from auto-pressing the
-                    // capture-consent dialog, so re-requesting it every view is a dead
-                    // end — instead the child grants once and the parent can then view
-                    // any time with no new dialog (until reboot). Config is refreshed
-                    // faster while viewing so it responds quickly.
-                    val step = if (viewing) 3 else 5
-                    if (tick % step == 0) { try { ChildApi.fetchConfig(this) } catch (e: Exception) {} }
-                    if (viewing) grabFrame()?.let { ChildApi.sendScreen(this, it) }
+                    // Per-view capture (user's choice): share the screen ONLY while the
+                    // parent is actively viewing, and fully tear the projection down when
+                    // they stop, so nothing is captured and Android's recording indicator
+                    // clears. The consent dialog reappears each view; Samsung blocks apps
+                    // from auto-pressing it, so the child taps "İndi başlayın" per view.
+                    if (tick % 3 == 0) { try { ChildApi.fetchConfig(this) } catch (e: Exception) {} }
+                    if (ChildApi.screenRequested(this)) {
+                        offSince = 0L
+                        grabFrame()?.let { ChildApi.sendScreen(this, it) }
+                    } else {
+                        // Short grace in case the flag briefly drops between polls, then
+                        // stop the projection, virtual display and foreground service.
+                        val now = System.currentTimeMillis()
+                        if (offSince == 0L) offSince = now
+                        else if (now - offSince >= 4000L) { stopSelf(); break }
+                    }
                 } catch (e: Exception) {}
                 tick++
-                val idle = !ChildApi.screenRequested(this)
-                try { Thread.sleep(if (idle) 3000L else 1500L) } catch (e: InterruptedException) { break }
+                try { Thread.sleep(1500) } catch (e: InterruptedException) { break }
             }
         }
     }
