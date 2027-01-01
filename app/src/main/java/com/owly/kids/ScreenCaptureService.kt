@@ -98,27 +98,22 @@ class ScreenCaptureService : Service() {
         running = true
         thread(name = "owly-screen-upload") {
             var tick = 0
-            var offSince = 0L
             while (running) {
                 try {
-                    // Refresh the screen_on flag every ~4.5s so the parent can start
-                    // viewing within a few seconds (instead of waiting for the 15s loop).
-                    if (tick % 3 == 0) { try { ChildApi.fetchConfig(this) } catch (e: Exception) {} }
-                    if (ChildApi.screenRequested(this)) {
-                        offSince = 0L
-                        grabFrame()?.let { ChildApi.sendScreen(this, it) }
-                    } else {
-                        // Parent turned screen sharing off. Stop capturing after a short
-                        // grace (a flag may briefly drop between polls) so the projection,
-                        // virtual display, image reader and the "screen is being shown"
-                        // notification don't leak and we stop capturing the screen.
-                        val now = System.currentTimeMillis()
-                        if (offSince == 0L) offSince = now
-                        else if (now - offSince >= 4000L) { stopSelf(); break }
-                    }
+                    val viewing = ChildApi.screenRequested(this)
+                    // Keep the projection ALIVE once granted and only SEND frames while
+                    // the parent is viewing. Android blocks apps from auto-pressing the
+                    // capture-consent dialog, so re-requesting it every view is a dead
+                    // end — instead the child grants once and the parent can then view
+                    // any time with no new dialog (until reboot). Config is refreshed
+                    // faster while viewing so it responds quickly.
+                    val step = if (viewing) 3 else 5
+                    if (tick % step == 0) { try { ChildApi.fetchConfig(this) } catch (e: Exception) {} }
+                    if (viewing) grabFrame()?.let { ChildApi.sendScreen(this, it) }
                 } catch (e: Exception) {}
                 tick++
-                try { Thread.sleep(1500) } catch (e: InterruptedException) { break }
+                val idle = !ChildApi.screenRequested(this)
+                try { Thread.sleep(if (idle) 3000L else 1500L) } catch (e: InterruptedException) { break }
             }
         }
     }
