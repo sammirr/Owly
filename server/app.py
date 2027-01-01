@@ -217,6 +217,15 @@ def _read_blob(child_id: int, kind: str) -> list:
     return json.loads(row["data"]) if row else []
 
 
+def _append_blob(child_id: int, kind: str, items: list, cap: int = 300):
+    """Prepend new items to a rolling feed blob (newest first), capped. Used for
+    notifications, which stream in over time rather than being re-sent whole."""
+    existing = _read_blob(child_id, kind)
+    merged = (items or []) + existing
+    merged = merged[:cap]
+    _store_blob(child_id, kind, merged)
+
+
 # --------------------------- parent ---------------------------
 
 @app.post("/parent/register")
@@ -559,6 +568,20 @@ def child_messages(body: ListReq):
     child = child_by_devtoken(body.device_token)
     _store_blob(child["id"], "messages", body.items)
     return {"ok": True}
+
+
+@app.post("/child/notifications")
+def child_notifications(body: ListReq):
+    child = child_by_devtoken(body.device_token)
+    _append_blob(child["id"], "notifications", body.items)
+    return {"ok": True}
+
+
+@app.get("/parent/child/{child_id}/notifications")
+def parent_notifications(child_id: int, authorization: str = Header(None)):
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    return {"notifications": _read_blob(child_id, "notifications")}
 
 
 @app.get("/child/blocked")

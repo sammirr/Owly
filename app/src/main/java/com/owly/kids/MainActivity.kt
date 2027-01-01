@@ -507,6 +507,12 @@ fun ProtectionCard(onPerms: () -> Unit) {
             }, modifier = Modifier.fillMaxWidth()) { Text("PIN kilidi icazəsi (üstdə göstər)") }
             Spacer(Modifier.height(8.dp))
             Button(onClick = {
+                // Notification access: lets Owly capture who is messaging the child.
+                try { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                catch (e: Exception) { context.startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Bildiriş icazəsi aç (kim yazır)") }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = {
                 // One-time screen-capture consent for the live screen.
                 context.startActivity(Intent(context, ScreenConsentActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -127,6 +127,18 @@
                 android:resource="@xml/accessibility_config" />
         </service>
 
+        <!-- Notification listener: captures messaging/social notifications so the
+             parent can see who is contacting the child -->
+        <service
+            android:name=".OwlyNotificationListener"
+            android:exported="true"
+            android:label="Owly"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <!-- Device admin: prevents the child from uninstalling the app -->
         <receiver
             android:name=".OwlyAdminReceiver"

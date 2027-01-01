@@ -519,7 +519,12 @@ fun ScreenTimeCard(stat: CStat, onOpenTab: (String) -> Unit) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 QuickTile(Modifier.weight(1f), Icons.Rounded.ChatBubbleOutline, "Mesajlar", stat.msgs) { onOpenTab("msg") }
+                QuickTile(Modifier.weight(1f), Icons.Rounded.Notifications, "Bildirişlər", 0) { onOpenTab("notif") }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 QuickTile(Modifier.weight(1f), Icons.Rounded.Block, "Bloklananlar", stat.blocked) { onOpenTab("apps") }
+                Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -702,7 +707,7 @@ fun ChildDetail(c: Api.Child, tab: String, onTab: (String) -> Unit, onBack: () -
         days = r; loading = false
     }
 
-    val tabs = listOf("loc" to "Yer", "time" to "Ekran vaxtı", "apps" to "Tətbiqlər", "calls" to "Zənglər", "msg" to "Mesajlar", "live" to "Canlı")
+    val tabs = listOf("loc" to "Yer", "time" to "Ekran vaxtı", "apps" to "Tətbiqlər", "notif" to "Bildirişlər", "calls" to "Zənglər", "msg" to "Mesajlar", "live" to "Canlı")
 
     val online = (System.currentTimeMillis() / 1000 - c.lastSeen) < 180
     Column(Modifier.fillMaxSize().padding(18.dp)) {
@@ -739,6 +744,7 @@ fun ChildDetail(c: Api.Child, tab: String, onTab: (String) -> Unit, onBack: () -
                 "loc" -> LocPane(c)
                 "time" -> TimePane(days.firstOrNull(), loading)
                 "apps" -> AppsPane(c)
+                "notif" -> NotifPane(c)
                 "calls" -> CallsPane(c)
                 "msg" -> MsgPane(c)
                 "live" -> LivePane(c)
@@ -961,6 +967,45 @@ fun CallsPane(c: Api.Child) {
                         Text("$label · ${call.duration}s", color = Mut, fontSize = 12.sp)
                     }
                     Text(tfmt(call.ts), color = Mut, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NotifPane(c: Api.Child) {
+    val ctx = LocalContext.current
+    var items by remember(c.id) { mutableStateOf<List<Api.NotifRec>>(emptyList()) }
+    var loading by remember(c.id) { mutableStateOf(true) }
+    // Notifications stream in over time, so refresh while the pane is open.
+    LaunchedEffect(c.id) {
+        while (true) {
+            val r = withContext(Dispatchers.IO) { try { Api.notifications(ctx, c.id) } catch (e: Exception) { null } }
+            if (r != null) items = r
+            loading = false
+            kotlinx.coroutines.delay(15000)
+        }
+    }
+    when {
+        loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
+        items.isEmpty() -> InfoCard("Hələ bildiriş gəlməyib. Cihazda \"Bildiriş icazəsi\" verilməlidir (İcazələr və qoruma).")
+        else -> items.forEach { nrec ->
+            Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.Top) {
+                    Icon(Icons.Rounded.ChatBubbleOutline, null, tint = Accent2, modifier = Modifier.size(22.dp).padding(top = 2.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(nrec.app, color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.weight(1f))
+                            Text(tfmt(nrec.ts), color = Mut, fontSize = 11.sp)
+                        }
+                        if (nrec.title.isNotBlank())
+                            Text(nrec.title, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        if (nrec.text.isNotBlank())
+                            Text(nrec.text, color = Mut, fontSize = 13.sp, maxLines = 4)
+                    }
                 }
             }
         }

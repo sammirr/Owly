@@ -179,6 +179,16 @@ object Api {
         }
     }
 
+    data class NotifRec(val pkg: String, val app: String, val title: String, val text: String, val ts: Long)
+    fun notifications(ctx: Context, childId: Int): List<NotifRec> {
+        val arr = JSONObject(request(ctx, "GET", "/parent/child/$childId/notifications", auth = true)).optJSONArray("notifications") ?: JSONArray()
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            NotifRec(o.optString("pkg", ""), o.optString("app", "?"),
+                o.optString("title", ""), o.optString("text", ""), o.optLong("ts", 0))
+        }
+    }
+
     fun apps(ctx: Context, childId: Int): List<AppRec> {
         val arr = JSONObject(request(ctx, "GET", "/parent/child/$childId/apps", auth = true)).optJSONArray("apps") ?: JSONArray()
         return (0 until arr.length()).map { i ->
