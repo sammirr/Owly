@@ -62,7 +62,13 @@
             android:name=".SetupWizardActivity"
             android:exported="false"
             android:label="Quraşdırma sihirbazı"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.Owly" />
+
+        <!-- Floating step-by-step guide shown over the Settings screens -->
+        <service
+            android:name=".OverlayGuide"
+            android:exported="false" />
 
         <activity
             android:name=".PinLockActivity"
