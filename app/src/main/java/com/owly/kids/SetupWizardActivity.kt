@@ -1,8 +1,11 @@
 package com.owly.kids
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -24,6 +27,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
@@ -91,9 +95,37 @@ fun SetupWizardScreen(onClose: () -> Unit) {
         } catch (e: Exception) { OemGuide.openAppDetails(ctx) }
     }
 
+    // SharedPreferences used to persist "acknowledged" flags for undetectable
+    // (status == null) manual steps, so once the user has opened such a step it
+    // moves into the collapsed/done area and leaves the to-do screen.
+    val prefs = remember { ctx.getSharedPreferences("owly", Context.MODE_PRIVATE) }
+    // Read through `tick` so ack state is re-evaluated on every resume/recompose.
+    fun isAcked(key: String): Boolean = prefs.getBoolean("ack_$key", false)
+
     // Reading `tick` here makes the whole screen recompose on resume, so every
     // status function below re-runs and the checkmarks update live.
     val coreOk = tick.let { coreGranted(ctx) && OemGuide.postNotifGranted(ctx) }
+
+    // Per-sub-permission diagnostics for the core step, so the core card never
+    // lingers "not done" with no explanation of which permission is still missing.
+    fun permGranted(p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
+    val coreMissing = tick.let {
+        buildList {
+            if (!permGranted(Manifest.permission.ACCESS_FINE_LOCATION)) add("Məkan")
+            if (!permGranted(Manifest.permission.READ_CALL_LOG)) add("Zəng qeydləri")
+            if (!permGranted(Manifest.permission.READ_SMS)) add("Mesajlar")
+            if (Build.VERSION.SDK_INT >= 33 && !OemGuide.postNotifGranted(ctx)) add("Bildiriş")
+        }
+    }
+    val coreSteps = buildList {
+        add("Açılan pəncərədə hamısına «İcazə ver» bas.")
+        if (coreMissing.isNotEmpty()) add("Hələ çatışmayan: " + coreMissing.joinToString(", ") + ".")
+        // Samsung marks SMS/Call-log "restricted" for sideloaded apps, so the grant
+        // silently fails until restricted settings are allowed — tell the user how.
+        if (oem == OemGuide.Oem.SAMSUNG) add(
+            "Samsung: «Mesajlar»/«Zəng qeydləri» boz qalırsa — Ayarlar → Proqramlar → Owly → ⋮ → «Allow restricted settings» → təsdiqlə, sonra «İcazə ver» bas."
+        )
+    }
 
     val accSteps = when (oem) {
         OemGuide.Oem.SAMSUNG -> listOf(
@@ -135,8 +167,11 @@ fun SetupWizardScreen(onClose: () -> Unit) {
         // For single-switch / confirm-dialog toggles, once accessibility is ON let
         // BlockerService flip Owly's own switch automatically when the page opens.
         if (key in listOf("overlay", "notif", "battery") && isAccessibilityOn(ctx)) {
-            ctx.getSharedPreferences("owly", android.content.Context.MODE_PRIVATE)
-                .edit().putLong("autograntUntil", System.currentTimeMillis() + 12000L).apply()
+            ctx.getSharedPreferences("owly", Context.MODE_PRIVATE)
+                .edit()
+                .putLong("autograntUntil", System.currentTimeMillis() + 12000L)
+                .putString("autograntKey", key)   // lets BlockerService close the window once granted
+                .apply()
         }
         open()
         if (key != "core" && key != "admin" && OverlayGuide.canDraw(ctx)) {
@@ -144,13 +179,22 @@ fun SetupWizardScreen(onClose: () -> Unit) {
         }
     }
 
+    // Android Go (low-RAM) devices often can't grant "display over other apps" at
+    // all, so asking for it would leave the wizard permanently unfinished. Detect
+    // Go and skip the overlay step entirely (port2port does the same in DeviceScan).
+    val isGo = remember {
+        Build.VERSION.SDK_INT >= 29 &&
+            (ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
+    }
+
     val steps = buildList {
         add(WizStep("core", "Əsas icazələr", "Məkan, zəng, mesaj" + if (Build.VERSION.SDK_INT >= 33) ", bildiriş" else "",
-            coreOk, listOf("Açılan pəncərədə hamısına «İcazə ver» bas."), emptyList(), "İcazə ver") { requestCore() })
+            coreOk, coreSteps, emptyList(), "İcazə ver") { requestCore() })
         // Overlay (display-over-apps) goes EARLY: it is a simple single switch, and once
         // it is on the floating guide works for every later step (incl. accessibility),
         // and auto-grant works for notification/battery after accessibility is on.
-        add(WizStep("overlay", "Üstdə göstərmə", "Kilid ekranı, xəbərdarlıqlar və sihirbaz bələdçisi üçün",
+        // Skipped on Android Go, where the permission can't be granted.
+        if (!isGo) add(WizStep("overlay", "Üstdə göstərmə", "Kilid ekranı, xəbərdarlıqlar və sihirbaz bələdçisi üçün",
             OemGuide.canOverlay(ctx), overlaySteps,
             listOf("Üstdə göstər", "Owly-ni tap", "Açarı aç"), "Aç") { go("overlay", listOf("Üstdə göstər", "Owly-ni tap", "Açarı aç")) { OemGuide.openOverlay(ctx) } })
         add(WizStep("usage", "Ekran vaxtı (Usage access)", "Tətbiq istifadə vaxtını görmək üçün",
@@ -191,6 +235,9 @@ fun SetupWizardScreen(onClose: () -> Unit) {
             return
         }
         autoWatch = n.key
+        // Opening an undetectable (manual) step during the auto run counts as
+        // acknowledging it, so it folds into the done area instead of lingering.
+        if (n.status == null) prefs.edit().putBoolean("ack_${n.key}", true).apply()
         n.onAction()
     }
 
@@ -203,14 +250,39 @@ fun SetupWizardScreen(onClose: () -> Unit) {
                 kotlinx.coroutines.delay(400)
                 advanceAuto()
             } else {
-                autoMode = false; autoWatch = ""
+                // Permission state can lag a frame after ON_RESUME (the Settings
+                // write hasn't propagated yet), so don't abort on a single failed
+                // re-check — wait briefly and re-test before stopping the flow.
+                kotlinx.coroutines.delay(700)
+                if (OverlayGuide.granted(ctx, autoWatch)) {
+                    if (autoWatch !in autoPassed) autoPassed.add(autoWatch)
+                    kotlinx.coroutines.delay(300)
+                    advanceAuto()
+                } else {
+                    autoMode = false; autoWatch = ""
+                }
             }
         }
     }
 
-    val doneCount = steps.count { it.status == true }
-    val totalDetectable = steps.count { it.status != null }
-    val allDone = steps.none { it.status == false }
+    // ONE consistent model drives the whole screen, so the three buckets, the
+    // header count, the auto button and the "all done" card can never disagree:
+    //   granted  (status == true)        → collapsed "✓ N icazə verilib" line
+    //   todo     (status == false)       → numbered to-do cards
+    //   manual   (status == null)        → "Əl ilə yoxla" section until acked,
+    //                                       then folded into the collapsed area.
+    val granted = steps.filter { it.status == true }
+    val todo = steps.filter { it.status == false }
+    val manual = steps.filter { it.status == null }
+    val manualPending = manual.filter { !isAcked(it.key) }
+    val manualAcked = manual.filter { isAcked(it.key) }
+    val doneList = granted + manualAcked
+
+    val doneCount = doneList.size
+    val total = steps.size
+    // "Everything ready" only when nothing is left to do AND no manual step is
+    // still waiting to be acknowledged.
+    val allReady = todo.isEmpty() && manualPending.isEmpty()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Spacer(Modifier.height(8.dp))
@@ -219,10 +291,12 @@ fun SetupWizardScreen(onClose: () -> Unit) {
             TextButton(onClick = onClose) { Text("Bağla", color = OwlyMut) }
         }
         Text(OemGuide.deviceLabel(), color = OwlyTeal, fontSize = 13.sp)
-        Text("Hazır: $doneCount / $totalDetectable", color = OwlyMut, fontSize = 13.sp)
+        Text("Hazır: $doneCount / $total", color = OwlyMut, fontSize = 13.sp)
         Spacer(Modifier.height(14.dp))
 
-        if (!allDone) {
+        // The auto button is driven by the same `todo` bucket, so it shows exactly
+        // while there is a detectable step still to grant.
+        if (todo.isNotEmpty()) {
             Button(
                 onClick = { autoMode = true; autoPassed.clear(); advanceAuto() },
                 modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)
@@ -242,12 +316,10 @@ fun SetupWizardScreen(onClose: () -> Unit) {
             }
         }
 
-        // port2port-style tidy layout: only the steps still to do show as numbered
-        // cards; everything already granted collapses into one "✓ Hazır" line.
-        val pending = steps.filter { it.status != true }
-        val done = steps.filter { it.status == true }
-
-        if (pending.isEmpty()) {
+        // To-do list: numbered cards for detectable, not-yet-granted steps only.
+        // `key(s.key)` ties each card's expand/collapse state to the item identity,
+        // so removing one granted step doesn't shift another's open/closed state.
+        if (allReady) {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E241C)), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("✓ Hər şey hazırdır", color = OwlyTeal, fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -256,11 +328,32 @@ fun SetupWizardScreen(onClose: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
         } else {
-            pending.forEachIndexed { i, s -> WizCard(i + 1, s); Spacer(Modifier.height(10.dp)) }
+            todo.forEachIndexed { i, s ->
+                key(s.key) { WizCard(i + 1, s) }
+                Spacer(Modifier.height(10.dp))
+            }
         }
 
-        if (done.isNotEmpty()) {
-            DoneCollapsed(done)
+        // Undetectable (manual) steps live in their own small section. Opening one
+        // sets its ack flag so on return it folds into the collapsed/done area and
+        // leaves the screen — "icazə verilən şeylər ekrandan itir".
+        if (manualPending.isNotEmpty()) {
+            Text("Əl ilə yoxla", color = OwlyMut, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+            manualPending.forEach { s ->
+                key(s.key) {
+                    WizCard(null, s.copy(onAction = {
+                        prefs.edit().putBoolean("ack_${s.key}", true).apply()
+                        s.onAction()
+                        tick++   // fold it into the done area immediately
+                    }))
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+
+        if (doneList.isNotEmpty()) {
+            DoneCollapsed(doneList)
             Spacer(Modifier.height(10.dp))
         }
         Spacer(Modifier.height(20.dp))
@@ -291,7 +384,7 @@ private fun DoneCollapsed(done: List<WizStep>) {
 }
 
 @Composable
-private fun WizCard(index: Int, s: WizStep) {
+private fun WizCard(index: Int?, s: WizStep) {
     var open by remember { mutableStateOf(false) }
     val (mark, markColor) = when (s.status) {
         true -> "✓" to OwlyTeal
@@ -303,7 +396,7 @@ private fun WizCard(index: Int, s: WizStep) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(mark, color = markColor, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("$index. ${s.title}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(if (index != null) "$index. ${s.title}" else s.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Text(s.why, color = OwlyMut, fontSize = 12.sp)
                 }
                 Text(if (open) "▲" else "▼", color = OwlyMut, fontSize = 12.sp)

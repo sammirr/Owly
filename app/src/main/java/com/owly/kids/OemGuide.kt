@@ -53,8 +53,16 @@ object OemGuide {
 
     // ---------- open helpers ----------
 
+    /** True if some installed activity can handle [i] on this device. Used to hide
+     *  or reroute a settings step whose screen doesn't exist on this OEM. */
+    fun pageExists(ctx: Context, i: Intent): Boolean =
+        try { i.resolveActivity(ctx.packageManager) != null } catch (e: Exception) { false }
+
     private fun start(ctx: Context, i: Intent): Boolean = try {
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Only force NEW_TASK when launching from a non-Activity context (e.g. the
+        // overlay service). From an Activity, NEW_TASK can send Back to the launcher
+        // instead of the wizard, delaying the on-resume refresh.
+        if (ctx !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (i.resolveActivity(ctx.packageManager) != null) { ctx.startActivity(i); true } else false
     } catch (e: Exception) { false }
 
@@ -102,13 +110,25 @@ object OemGuide {
     }
 
     private fun autostartComponents(o: Oem): List<Pair<String, String>> = when (o) {
-        Oem.XIAOMI -> listOf("com.miui.securitycenter" to "com.miui.permcenter.autostart.AutoStartManagementActivity")
+        Oem.XIAOMI -> listOf(
+            "com.miui.securitycenter" to "com.miui.permcenter.autostart.AutoStartManagementActivity",
+            // HyperOS (MIUI successor) renamed the activity; try it as a fallback.
+            "com.miui.securitycenter" to "com.miui.permcenter.autostart.AutostartManagementActivity"
+        )
         Oem.OPPO, Oem.REALME -> listOf(
+            "com.oplus.battery" to "com.oplus.startupapp.view.StartupAppListActivity",
             "com.coloros.safecenter" to "com.coloros.safecenter.permission.startup.StartupAppListActivity",
             "com.coloros.safecenter" to "com.coloros.safecenter.startupapp.StartupAppListActivity",
             "com.oppo.safe" to "com.oppo.safe.permission.startup.StartupAppListActivity"
         )
-        Oem.ONEPLUS -> listOf("com.oneplus.security" to "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity")
+        // OnePlus dropped the old com.oneplus.security ChainLaunch activity on modern
+        // OxygenOS; it now shares OPPO/ColorOS (com.coloros.safecenter / com.oplus.battery).
+        Oem.ONEPLUS -> listOf(
+            "com.oneplus.security" to "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity",
+            "com.oplus.battery" to "com.oplus.startupapp.view.StartupAppListActivity",
+            "com.coloros.safecenter" to "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+            "com.coloros.safecenter" to "com.coloros.safecenter.startupapp.StartupAppListActivity"
+        )
         Oem.VIVO -> listOf(
             "com.iqoo.secure" to "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity",
             "com.iqoo.secure" to "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager",

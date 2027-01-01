@@ -425,34 +425,84 @@ class BlockerService : AccessibilityService() {
      * Gated on the page mentioning "owly" and the short time window, so it can never
      * touch an unrelated Settings switch.
      */
+    @Volatile private var switchTapScheduled = false
     private fun tryWizardAutoGrant() {
         val now = System.currentTimeMillis()
         if (now - lastAutoGrant < 600) return
         val until = prefs().getLong("autograntUntil", 0L)
         if (until < now) return
+        // If the watched permission is already granted, close the window at once so
+        // auto-grant can never linger and tap something later.
+        val watchKey = prefs().getString("autograntKey", "") ?: ""
+        if (isWatchedGranted(watchKey)) { prefs().edit().putLong("autograntUntil", 0L).apply(); return }
         val root = rootInActiveWindow ?: return
         val text = collectText(root).lowercase()
         if (!text.contains("owly")) return                 // only Owly's own page/dialog
-        // 1) a confirm dialog with an Allow button (battery, notif-access confirm).
-        if (clickFirstWithText(root, ALLOW_WORDS)) { lastAutoGrant = now; return }
-        // 2) Owly's own OFF switch (overlay / notification toggle page).
-        if (tapOffSwitch(root, 0)) { lastAutoGrant = now }
+        // 1) A confirm dialog with an Allow button (battery, notif-access confirm).
+        //    clickFirstWithText checks isCancel BEFORE allow-matching, so Deny is
+        //    never clicked; its short-text gate keeps this to a compact button.
+        if (clickFirstWithText(root, ALLOW_WORDS)) { lastAutoGrant = now; onAutoGrantSuccess(); return }
+        // 2) Owly's OWN single enabled OFF switch (overlay / notification detail
+        //    page). SAFETY: a page's switch state isn't trustworthy on the very
+        //    first event, so settle first — schedule the check after a short delay
+        //    and re-read fresh state (clearing the node cache on API 34+).
+        if (switchTapScheduled) return
+        switchTapScheduled = true
+        handler.postDelayed({
+            switchTapScheduled = false
+            try {
+                val t2 = System.currentTimeMillis()
+                if (prefs().getLong("autograntUntil", 0L) < t2) return@postDelayed
+                if (Build.VERSION.SDK_INT >= 34) { try { clearCache() } catch (e: Exception) {} }
+                val r = rootInActiveWindow ?: return@postDelayed
+                if (!collectText(r).lowercase().contains("owly")) return@postDelayed
+                val switches = ArrayList<AccessibilityNodeInfo>()
+                collectSwitches(r, 0, switches)
+                // ONLY act on Owly's own single-toggle detail page: exactly ONE
+                // switch, reading OFF and ENABLED. On a list (0 or >1 switches) do
+                // nothing, so we never toggle the wrong app; never flip an ON switch
+                // off; and skip a disabled/greyed switch (Samsung "restricted
+                // settings"), leaving it for the manual/guided path.
+                if (switches.size == 1) {
+                    val sw = switches[0]
+                    if (!sw.isChecked && sw.isEnabled && tapClickable(sw)) {
+                        lastAutoGrant = System.currentTimeMillis(); onAutoGrantSuccess()
+                    }
+                }
+            } catch (e: Exception) {}
+        }, 500)
     }
 
-    /** Find the first OFF checkable/switch node and tap it (or its clickable ancestor). */
-    private fun tapOffSwitch(node: AccessibilityNodeInfo?, depth: Int): Boolean {
-        if (node == null || depth > 40) return false
+    /** Close the auto-grant window immediately after a successful tap. */
+    private fun onAutoGrantSuccess() {
+        prefs().edit().putLong("autograntUntil", 0L).apply()
+    }
+
+    /** Whether the wizard's watched permission now reads granted. */
+    private fun isWatchedGranted(key: String): Boolean = when (key) {
+        "overlay" -> OemGuide.canOverlay(this)
+        "notif" -> OemGuide.notifAccessOn(this)
+        "battery" -> OemGuide.batteryUnrestricted(this)
+        else -> false
+    }
+
+    /** Collect every checkable/switch-like node in the tree (no tapping). */
+    private fun collectSwitches(node: AccessibilityNodeInfo?, depth: Int, out: ArrayList<AccessibilityNodeInfo>) {
+        if (node == null || depth > 40) return
         val cls = node.className?.toString() ?: ""
-        if ((node.isCheckable || cls.contains("Switch") || cls.contains("Toggle")) && !node.isChecked) {
-            var c: AccessibilityNodeInfo? = node
-            var up = 0
-            while (c != null && up < 4) {
-                if (c.isClickable) return c.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                c = c.parent; up++
-            }
+        if (node.isCheckable || cls.contains("Switch") || cls.contains("Toggle") || cls.contains("CheckBox")) {
+            out.add(node)
         }
-        for (i in 0 until node.childCount) {
-            if (tapOffSwitch(node.getChild(i), depth + 1)) return true
+        for (i in 0 until node.childCount) collectSwitches(node.getChild(i), depth + 1, out)
+    }
+
+    /** Tap a node's nearest enabled clickable ancestor (itself included). */
+    private fun tapClickable(node: AccessibilityNodeInfo?): Boolean {
+        var c: AccessibilityNodeInfo? = node
+        var up = 0
+        while (c != null && up < 4) {
+            if (c.isClickable && c.isEnabled) return c.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            c = c.parent; up++
         }
         return false
     }
@@ -874,9 +924,18 @@ class BlockerService : AccessibilityService() {
         private val START_WORDS = listOf("start now", "start", "başlat", "başla", "başlayın",
             "indi başla", "icazə ver", "allow", "начать")
         // Cancel/deny buttons on the same dialog — must never be auto-clicked.
-        private val CANCEL_WORDS = listOf("cancel", "ləğv", "iptal", "imtina", "deny", "отмена", "rədd")
-        // "Allow"/confirm buttons on permission dialogs (wizard auto-grant).
-        private val ALLOW_WORDS = listOf("allow", "icazə ver", "icazə", "bəli", "ok", "разреш", "yes")
+        // CRITICAL: the Azerbaijani "Don't allow" ("İcazə vermə") lowercases to
+        // "icazə vermə", which contains "icazə ver" and would otherwise match
+        // ALLOW_WORDS. Listing its forms (and the bare "vermə") here, combined with
+        // the isCancel-before-allow check, guarantees Deny is never clicked.
+        private val CANCEL_WORDS = listOf(
+            "cancel", "ləğv", "iptal", "imtina", "deny", "отмена", "rədd",
+            "icazə vermə", "icazə verməyin", "vermə",
+            "don't allow", "do not allow", "not allow", "запрет", "не разреш")
+        // "Allow"/confirm buttons on permission dialogs (wizard auto-grant). Kept
+        // tight: "icazə" only in its full "icazə ver" form (bare "icazə" is too
+        // broad), and no bare "ok"/"yes"/"bəli" that could hit an unrelated button.
+        private val ALLOW_WORDS = listOf("allow", "icazə ver", "başlat", "разреш")
         // Items that mark a launcher long-press app-shortcut popup (so we bounce
         // the Owly popup without ever bouncing the plain home screen).
         private val POPUP_WORDS = listOf(

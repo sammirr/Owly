@@ -453,41 +453,6 @@ fun WizCheck(label: String, done: Boolean) {
 }
 
 @Composable
-fun SettingsCard() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf<String?>(null) }
-
-    fun checkUpdate() {
-        status = "Yoxlanılır..."
-        scope.launch {
-            val rel = withContext(Dispatchers.IO) { Updater.fetchLatest() }
-            if (rel != null && Updater.isNewer(rel)) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !Updater.canInstall(context)) {
-                    context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)))
-                    status = "Naməlum mənbə icazəsini ver, sonra yenidən yoxla"
-                    return@launch
-                }
-                status = "Yeni versiya (${rel.name}) endirilir..."
-                val f = withContext(Dispatchers.IO) { Updater.downloadApk(context, rel.apkUrl) }
-                if (f != null) { status = "Quraşdırılır..."; Updater.installApk(context, f) } else status = "Endirmə alınmadı"
-            } else status = "Ən son versiyadasınız ✓"
-        }
-    }
-
-    Card(colors = CardDefaults.cardColors(containerColor = OwlySurface)) {
-        Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Text("Ayarlar", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(4.dp))
-            Text("Owly C v${BuildConfig.VERSION_NAME}", color = OwlyMut, fontSize = 13.sp)
-            status?.let { Spacer(Modifier.height(6.dp)); Text(it, color = OwlyAmber, fontSize = 13.sp) }
-            Spacer(Modifier.height(12.dp))
-            Button(onClick = { checkUpdate() }, modifier = Modifier.fillMaxWidth()) { Text("Yeniləmələri yoxla") }
-        }
-    }
-}
-
-@Composable
 fun ConnectionCard(bound: Boolean, onBound: () -> Unit, onUnbind: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -530,97 +495,6 @@ fun ConnectionCard(bound: Boolean, onBound: () -> Unit, onUnbind: () -> Unit) {
 }
 
 @Composable
-fun ProtectionCard(onPerms: () -> Unit) {
-    val context = LocalContext.current
-    Card(colors = CardDefaults.cardColors(containerColor = OwlySurface)) {
-        Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Text("Qoruma və icazələr", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(6.dp))
-            Text("Zəng, mesaj və məkan üçün icazələri ver; tətbiq bloklama və silmə qoruması üçün aşağıdakıları aktiv et.",
-                color = Color(0xFFB8C4C4), fontSize = 13.sp)
-            Spacer(Modifier.height(12.dp))
-            Button(onClick = onPerms, modifier = Modifier.fillMaxWidth()) { Text("İcazələri ver (zəng, mesaj, məkan)") }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = {
-                // MIUI/Redmi fallback: open the app's own permission settings
-                val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + context.packageName))
-                context.startActivity(i)
-            }, modifier = Modifier.fillMaxWidth()) { Text("Dialoq açılmırsa: Tətbiq ayarlarından ver") }
-
-            Spacer(Modifier.height(10.dp))
-            // Restricted-permission note (Android 13+ blocks SMS/Call for sideloaded apps)
-            Column(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF2A2012))
-                    .padding(12.dp)
-            ) {
-                Text("⚠️ SMS və zəng görünmür?", color = Color(0xFFFBBF24), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Android kənardan yüklənmiş tətbiqlərə SMS/zəng icazəsini məhdudlaşdırır. Açmaq üçün:\n" +
-                    "1. “Tətbiq ayarları”nı aç (aşağıdakı düymə)\n" +
-                    "2. Yuxarı sağdakı ⋮ menyusu → “Allow restricted settings / Məhdud ayarlara icazə ver”\n" +
-                    "3. İcazələr → SMS və Zəng qeydləri → İcazə ver",
-                    color = Color(0xFFCBB890), fontSize = 12.sp, lineHeight = 17.sp
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = {
-                    val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + context.packageName))
-                    context.startActivity(i)
-                }, modifier = Modifier.fillMaxWidth()) { Text("Tətbiq ayarlarını aç") }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            // Background location ("Allow all the time"): on Android 10+ this can't be
-            // granted from the in-app prompt, so open the app's location/details page
-            // where the child device can pick it. Without it, background/boot location
-            // fixes return null.
-            Button(onClick = {
-                val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + context.packageName))
-                try { context.startActivity(i) } catch (e: Exception) {}
-            }, modifier = Modifier.fillMaxWidth()) { Text("Arxa planda məkan: «Həmişə icazə ver» seç") }
-
-            Spacer(Modifier.height(10.dp))
-            Button(onClick = {
-                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }, modifier = Modifier.fillMaxWidth()) { Text("Bloklama icazəsini aç (Accessibility)") }
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = {
-                val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-                    .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, OwlyAdminReceiver.component(context))
-                    .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                        "Owly C-nin təsadüfən silinməməsi üçün cihaz administratoru kimi aktiv et.")
-                context.startActivity(intent)
-            }, modifier = Modifier.fillMaxWidth()) { Text("Silmə qorumasını aktiv et (Device Admin)") }
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = {
-                // Overlay permission: lets the PIN lock pop up from the background.
-                val i = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))
-                try { context.startActivity(i) } catch (e: Exception) {
-                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)))
-                }
-            }, modifier = Modifier.fillMaxWidth()) { Text("PIN kilidi icazəsi (üstdə göstər)") }
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = {
-                // Notification access: lets Owly capture who is messaging the child.
-                try { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-                catch (e: Exception) { context.startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Bildiriş icazəsi aç (kim yazır)") }
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = {
-                // One-time screen-capture consent for the live screen.
-                context.startActivity(Intent(context, ScreenConsentActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }, modifier = Modifier.fillMaxWidth()) { Text("Canlı ekran icazəsi ver (bir dəfə)") }
-        }
-    }
-}
-
-@Composable
 fun UpdateCard(release: Updater.Release, status: String?, onUpdate: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14251F))) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
@@ -630,22 +504,6 @@ fun UpdateCard(release: Updater.Release, status: String?, onUpdate: () -> Unit) 
             Spacer(Modifier.height(12.dp))
             Button(onClick = onUpdate) { Text("İndi yenilə") }
             status?.let { Spacer(Modifier.height(8.dp)); Text(it, color = OwlyAmber, fontSize = 13.sp) }
-        }
-    }
-}
-
-@Composable
-fun PermissionCard(onOpenSettings: () -> Unit, onRefresh: () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = OwlySurface)) {
-        Column(Modifier.padding(18.dp)) {
-            Text("İcazə lazımdır", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(8.dp))
-            Text("Ekran vaxtı hesabatı üçün \"Usage access\" icazəsini ver. Siyahıdan Owly C-ni seç.",
-                color = Color(0xFFB8C4C4), fontSize = 14.sp)
-            Spacer(Modifier.height(14.dp))
-            Button(onClick = onOpenSettings) { Text("Ayarları aç") }
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = onRefresh) { Text("İcazəni verdim, yoxla") }
         }
     }
 }
