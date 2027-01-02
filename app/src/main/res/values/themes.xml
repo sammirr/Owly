@@ -1,3 +1,18 @@
 <resources>
     <style name="Theme.Owly" parent="Theme.Material3.DayNight.NoActionBar" />
+
+    <!-- Fully invisible, animation-free shell for the screen-capture consent
+         activity. It shows no UI of its own and fires the system MediaProjection
+         dialog immediately, so on auto-accept phones (Poco/Xiaomi) the child never
+         sees Owly come to the foreground — only the system dialog appears over
+         whatever is on screen, and Start is auto-pressed within milliseconds. -->
+    <style name="Theme.Owly.Invisible" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
 </resources>

@@ -87,7 +87,8 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:launchMode="singleTop"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:taskAffinity=":owlyConsent"
+            android:theme="@style/Theme.Owly.Invisible" />
 
         <activity
             android:name=".RingActivity"

@@ -39,8 +39,21 @@ class ScreenConsentActivity : ComponentActivity() {
         finish()
     }
 
+    // No enter/exit animation: the activity is invisible and must not flash any
+    // window transition (it runs in its own :owlyConsent task so it never pulls the
+    // main Owly UI forward). @Suppress because overridePendingTransition is the only
+    // API that covers pre-34 devices, which are the OEMs that show the jump.
+    @Suppress("DEPRECATION")
+    private fun noAnim() { overridePendingTransition(0, 0) }
+
+    override fun finish() {
+        super.finish()
+        noAnim()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        noAnim()
         // Mark the consent as on-screen so BlockerService's fallback loop doesn't
         // relaunch this dialog on top of the one the user is interacting with.
         getSharedPreferences("owly", Context.MODE_PRIVATE)
