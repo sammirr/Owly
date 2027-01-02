@@ -1579,14 +1579,14 @@ fun SettingsScreen(onLogout: () -> Unit) {
         SectionLabel(s("Dil", "Language"))
         Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
             SettingsRow(Icons.Rounded.Language, "Dil / Language", if (Lang.en) "English" else "Azərbaycan") { langDialog = true }
+            SettingsRow(Icons.Rounded.AccessTime, s("Saat formatı", "Clock format"),
+                if (ClockFmt.ampm) s("AM / PM (Amerikan)", "AM / PM (12-hour)") else s("24 saat", "24-hour")) { clockDialog = true }
         }
 
         SectionLabel(s("Görünüş", "Appearance"))
         Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
             SettingsRow(Icons.Rounded.Palette, s("Tema rəngi", "Theme colour"),
                 if (Lang.en) ThemeState.cur.en else ThemeState.cur.az) { themeDialog = true }
-            SettingsRow(Icons.Rounded.AccessTime, s("Saat formatı", "Clock format"),
-                if (ClockFmt.ampm) s("AM / PM (Amerikan)", "AM / PM (12-hour)") else s("24 saat", "24-hour")) { clockDialog = true }
         }
 
         SectionLabel(s("Təhlükəsizlik", "Security"))
