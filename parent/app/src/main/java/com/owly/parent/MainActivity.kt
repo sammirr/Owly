@@ -138,6 +138,34 @@ object ThemeState {
 
 val Accent: Color get() = ThemeState.cur.accent
 val Accent2: Color get() = ThemeState.cur.accent2
+
+/** Clock display format for schedule times. Storage stays 24h "HH:MM"; this only
+ *  changes how times are shown to the parent (24-hour vs 12-hour AM/PM). */
+object ClockFmt {
+    var ampm by mutableStateOf(false)
+        private set
+
+    fun init(ctx: Context) {
+        ampm = ctx.getSharedPreferences("owly", Context.MODE_PRIVATE).getString("clock", "24") == "ampm"
+    }
+
+    fun set(ctx: Context, useAmPm: Boolean) {
+        ampm = useAmPm
+        ctx.getSharedPreferences("owly", Context.MODE_PRIVATE).edit().putString("clock", if (useAmPm) "ampm" else "24").apply()
+    }
+
+    /** "HH:MM" (24h storage) -> display string in the chosen format. */
+    fun fmtHm(hm: String): String {
+        val p = hm.split(":")
+        val h = p.getOrNull(0)?.toIntOrNull() ?: return hm
+        val m = p.getOrNull(1)?.toIntOrNull() ?: 0
+        if (!ampm) return String.format("%02d:%02d", h, m)
+        val suffix = if (h < 12) "AM" else "PM"
+        val h12 = when { h % 12 == 0 -> 12; else -> h % 12 }
+        return String.format("%d:%02d %s", h12, m, suffix)
+    }
+}
+
 val Amber = Color(0xFFFBBF24)
 val Bg = Color(0xFF17231F)
 val CardC = Color(0xFF141D2E)
@@ -155,6 +183,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Lang.init(this)
         ThemeState.init(this)
+        ClockFmt.init(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = CardC)) {
                 OwlBackground { Root() }
@@ -1072,7 +1101,7 @@ fun AppRow(app: Api.AppRec, isBlocked: Boolean, limit: Api.AppLimit, onToggle: (
         limitMin < 60 -> s("$limitMin dəq", "$limitMin min")
         else -> "${limitMin / 60}s ${limitMin % 60}d"
     }
-    val winLabel = if (limit.winOn) "${limit.start}–${limit.end}" else s("Cədvəl", "Schedule")
+    val winLabel = if (limit.winOn) "${ClockFmt.fmtHm(limit.start)}–${ClockFmt.fmtHm(limit.end)}" else s("Cədvəl", "Schedule")
     Card(
         colors = CardDefaults.cardColors(containerColor = if (isBlocked) Color(0xFF1F1518) else CardC),
         shape = RoundedCornerShape(16.dp),
@@ -1197,13 +1226,13 @@ fun TimeField(cap: String, value: String, onChange: (String) -> Unit, modifier: 
             val p = value.split(":")
             val h = p.getOrNull(0)?.toIntOrNull() ?: 18
             val m = p.getOrNull(1)?.toIntOrNull() ?: 0
-            android.app.TimePickerDialog(ctx, { _, hh, mm -> onChange(String.format("%02d:%02d", hh, mm)) }, h, m, true).show()
+            android.app.TimePickerDialog(ctx, { _, hh, mm -> onChange(String.format("%02d:%02d", hh, mm)) }, h, m, !ClockFmt.ampm).show()
         }.padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(cap, color = Mut, fontSize = 11.sp)
         Spacer(Modifier.height(2.dp))
-        Text(value, color = Txt, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(ClockFmt.fmtHm(value), color = Txt, fontSize = 22.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1516,6 +1545,7 @@ fun SettingsScreen(onLogout: () -> Unit) {
     var pinDialog by remember { mutableStateOf(false) }
     var langDialog by remember { mutableStateOf(false) }
     var themeDialog by remember { mutableStateOf(false) }
+    var clockDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { pin = withContext(Dispatchers.IO) { try { Api.getPin(ctx) } catch (e: Exception) { null } } }
 
     fun checkUpdate() {
@@ -1555,6 +1585,8 @@ fun SettingsScreen(onLogout: () -> Unit) {
         Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
             SettingsRow(Icons.Rounded.Palette, s("Tema rəngi", "Theme colour"),
                 if (Lang.en) ThemeState.cur.en else ThemeState.cur.az) { themeDialog = true }
+            SettingsRow(Icons.Rounded.AccessTime, s("Saat formatı", "Clock format"),
+                if (ClockFmt.ampm) s("AM / PM (Amerikan)", "AM / PM (12-hour)") else s("24 saat", "24-hour")) { clockDialog = true }
         }
 
         SectionLabel(s("Təhlükəsizlik", "Security"))
@@ -1632,6 +1664,40 @@ fun SettingsScreen(onLogout: () -> Unit) {
                 }
             },
             confirmButton = { TextButton(onClick = { themeDialog = false }) { Text(s("Bağla", "Close"), color = Mut) } }
+        )
+    }
+
+    if (clockDialog) {
+        AlertDialog(
+            onDismissRequest = { clockDialog = false },
+            containerColor = Color(0xFF15212E),
+            icon = { Icon(Icons.Rounded.AccessTime, null, tint = Accent) },
+            title = { Text(s("Saat formatı", "Clock format"), color = Txt, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    // value = isAmPm; example shows the same window in each style.
+                    listOf(
+                        false to (s("24 saat", "24-hour") to "19:00 – 20:00"),
+                        true to (s("AM / PM (Amerikan)", "AM / PM (12-hour)") to "7:00 PM – 8:00 PM"),
+                    ).forEach { (isAmPm, labels) ->
+                        val on = ClockFmt.ampm == isAmPm
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp))
+                                .background(if (on) Color(0xFF123A33) else Color.Transparent)
+                                .clickable { ClockFmt.set(ctx, isAmPm) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(labels.first, color = Txt, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                Text(labels.second, color = Mut, fontSize = 12.sp)
+                            }
+                            if (on) Icon(Icons.Rounded.Check, null, tint = Accent, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { clockDialog = false }) { Text(s("Bağla", "Close"), color = Mut) } }
         )
     }
 
