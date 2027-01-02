@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Home
@@ -105,6 +106,7 @@ const val DAILY_LIMIT_MS = 12_600_000L // 3h 30m — for the ring
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Lang.init(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = CardC)) {
                 OwlBackground { Root() }
@@ -152,13 +154,13 @@ fun AuthScreen(onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
 
     fun go(register: Boolean) {
-        if (user.isBlank() || pass.isBlank()) { error = "İstifadəçi adı və şifrə lazımdır"; return }
+        if (user.isBlank() || pass.isBlank()) { error = s("İstifadəçi adı və şifrə lazımdır", "Username and password are required"); return }
         busy = true; error = null
         scope.launch {
             val err = withContext(Dispatchers.IO) {
                 try { if (register) Api.register(ctx, user.trim(), pass) else Api.login(ctx, user.trim(), pass); null }
                 catch (e: Api.ApiException) { e.msgText }
-                catch (e: Exception) { "Serverə qoşulmaq alınmadı" }
+                catch (e: Exception) { s("Serverə qoşulmaq alınmadı", "Couldn't reach the server") }
             }
             busy = false
             if (err == null) onDone() else error = err
@@ -168,16 +170,16 @@ fun AuthScreen(onDone: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(50.dp))
         Text("Owly P", color = Accent, fontSize = 36.sp, fontWeight = FontWeight.Bold)
-        Text("Owly girişi", color = Mut, fontSize = 15.sp)
+        Text(s("Owly girişi", "Owly login"), color = Mut, fontSize = 15.sp)
         Spacer(Modifier.height(30.dp))
-        OutlinedTextField(user, { user = it }, label = { Text("İstifadəçi adı") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+        OutlinedTextField(user, { user = it }, label = { Text(s("İstifadəçi adı", "Username")) }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(pass, { pass = it }, label = { Text("Şifrə") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+        OutlinedTextField(pass, { pass = it }, label = { Text(s("Şifrə", "Password")) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
         error?.let { Spacer(Modifier.height(10.dp)); Text(it, color = RedC, fontSize = 13.sp) }
         Spacer(Modifier.height(22.dp))
-        Button(onClick = { go(false) }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text(if (busy) "..." else "Giriş", fontWeight = FontWeight.Bold) }
+        Button(onClick = { go(false) }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text(if (busy) "..." else s("Giriş", "Log in"), fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(10.dp))
-        OutlinedButton(onClick = { go(true) }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("Yeni hesab yarat") }
+        OutlinedButton(onClick = { go(true) }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text(s("Yeni hesab yarat", "Create account")) }
     }
 }
 
@@ -203,7 +205,7 @@ fun MainShell(onLogout: () -> Unit) {
     var detailTab by remember { mutableStateOf("loc") }
 
     LaunchedEffect(refresh) {
-        if (children.isEmpty()) status = "Yüklənir..."   // only on first load, not auto-refresh
+        if (children.isEmpty()) status = s("Yüklənir...", "Loading...")   // only on first load, not auto-refresh
         val res = withContext(Dispatchers.IO) { try { Result.success(Api.children(ctx)) } catch (e: Exception) { Result.failure(e) } }
         res.onSuccess { list ->
             children = list; status = null
@@ -213,7 +215,7 @@ fun MainShell(onLogout: () -> Unit) {
             // On an expired/invalid token, clear it and drop back to the sign-in screen
             // instead of stranding the user on an empty home with a generic error.
             if (e is Api.ApiException && e.code == 401) onLogout()
-            else status = "Qoşulmaq alınmadı — server işləyir?"
+            else status = s("Qoşulmaq alınmadı — server işləyir?", "Couldn't connect — is the server running?")
         }
     }
     // Per-child stats fetched in a separate effect, assigned incrementally as each child
@@ -269,7 +271,7 @@ fun MainShell(onLogout: () -> Unit) {
                     onPair = {
                         scope.launch {
                             val r = withContext(Dispatchers.IO) { try { Result.success(Api.newPairCode(ctx)) } catch (e: Exception) { Result.failure(e) } }
-                            r.onSuccess { pairCode = it }.onFailure { status = "Kod alınmadı" }
+                            r.onSuccess { pairCode = it }.onFailure { status = s("Kod alınmadı", "Couldn't get code") }
                         }
                     },
                     current = current,
@@ -279,21 +281,21 @@ fun MainShell(onLogout: () -> Unit) {
                     onLock = { ch, on ->
                         scope.launch {
                             val ok = withContext(Dispatchers.IO) { try { Api.setLock(ctx, ch.id, on); true } catch (e: Exception) { false } }
-                            if (!ok) Toast.makeText(ctx, "Alınmadı — serverə qoşulmaq olmadı", Toast.LENGTH_SHORT).show()
-                            else Toast.makeText(ctx, if (on) "Telefon kilidlənir..." else "Kiliddən çıxarılır...", Toast.LENGTH_SHORT).show()
+                            if (!ok) Toast.makeText(ctx, s("Alınmadı — serverə qoşulmaq olmadı", "Failed — couldn't reach the server"), Toast.LENGTH_SHORT).show()
+                            else Toast.makeText(ctx, if (on) s("Telefon kilidlənir...", "Locking the phone...") else s("Kiliddən çıxarılır...", "Unlocking..."), Toast.LENGTH_SHORT).show()
                             refresh++
                         }
                     },
                     onRing = { ch ->
                         scope.launch {
                             val ok = withContext(Dispatchers.IO) { try { Api.ring(ctx, ch.id); true } catch (e: Exception) { false } }
-                            Toast.makeText(ctx, if (ok) "Telefon zəng çalacaq 🔊" else "Alınmadı", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, if (ok) s("Telefon zəng çalacaq 🔊", "The phone will ring 🔊") else s("Alınmadı", "Failed"), Toast.LENGTH_SHORT).show()
                         }
                     },
                     onRename = { child, newName ->
                         scope.launch {
                             val ok = withContext(Dispatchers.IO) { try { Api.renameChild(ctx, child.id, newName); true } catch (e: Exception) { false } }
-                            if (!ok) Toast.makeText(ctx, "Ad dəyişmədi — serverə qoşulmaq olmadı", Toast.LENGTH_SHORT).show()
+                            if (!ok) Toast.makeText(ctx, s("Ad dəyişmədi — serverə qoşulmaq olmadı", "Name not changed — couldn't reach the server"), Toast.LENGTH_SHORT).show()
                             refresh++
                         }
                     },
@@ -301,7 +303,7 @@ fun MainShell(onLogout: () -> Unit) {
                         scope.launch {
                             val ok = withContext(Dispatchers.IO) { try { Api.deleteChild(ctx, child.id); true } catch (e: Exception) { false } }
                             if (ok) { if (current?.id == child.id) current = null }
-                            else Toast.makeText(ctx, "Silinmədi — serverə qoşulmaq olmadı", Toast.LENGTH_SHORT).show()
+                            else Toast.makeText(ctx, s("Silinmədi — serverə qoşulmaq olmadı", "Not deleted — couldn't reach the server"), Toast.LENGTH_SHORT).show()
                             refresh++
                         }
                     },
@@ -309,13 +311,13 @@ fun MainShell(onLogout: () -> Unit) {
                         val rel = update ?: return@HomeScreen
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !Updater.canInstall(ctx)) {
                             ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName)))
-                            updateStatus = "Naməlum mənbə icazəsini ver, sonra yenidən yenilə"
+                            updateStatus = s("Naməlum mənbə icazəsini ver, sonra yenidən yenilə", "Allow unknown sources, then update again")
                             return@HomeScreen
                         }
                         scope.launch {
-                            updateStatus = "Endirilir..."
+                            updateStatus = s("Endirilir...", "Downloading...")
                             val f = withContext(Dispatchers.IO) { Updater.downloadApk(ctx, rel.apkUrl) }
-                            if (f != null) { updateStatus = "Quraşdırılır..."; Updater.installApk(ctx, f) } else updateStatus = "Alınmadı"
+                            if (f != null) { updateStatus = s("Quraşdırılır...", "Installing..."); Updater.installApk(ctx, f) } else updateStatus = s("Alınmadı", "Failed")
                         }
                     }
                 )
@@ -337,9 +339,9 @@ fun MainShell(onLogout: () -> Unit) {
 fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
     val items = listOf(
         Triple("Owly", Icons.Rounded.Home, 0),
-        Triple("Xəritə", Icons.Rounded.LocationOn, 1),
-        Triple("Hesabat", Icons.Rounded.BarChart, 2),
-        Triple("Ayarlar", Icons.Rounded.Settings, 3),
+        Triple(s("Xəritə", "Map"), Icons.Rounded.LocationOn, 1),
+        Triple(s("Hesabat", "Report"), Icons.Rounded.BarChart, 2),
+        Triple(s("Ayarlar", "Settings"), Icons.Rounded.Settings, 3),
     )
     Row(
         Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(22.dp))
@@ -372,7 +374,7 @@ fun HomeScreen(
     val sel = current ?: children.firstOrNull()
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-        // Header: owl + "Owly" ... bell ... "+ Cihaz" pill
+        // Header: owl + "Owly" ... bell ... s("+ Cihaz", "+ Device") pill
         Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Image(painterResource(R.drawable.owl), null, modifier = Modifier.size(34.dp))
             Spacer(Modifier.width(10.dp))
@@ -380,10 +382,10 @@ fun HomeScreen(
             Spacer(Modifier.weight(1f))
             Box(
                 Modifier.size(38.dp).clip(CircleShape).background(Card2)
-                    .clickable { Toast.makeText(ctx, "Bildirişlər tezliklə", Toast.LENGTH_SHORT).show() },
+                    .clickable { Toast.makeText(ctx, s("Bildirişlər tezliklə", "Notifications coming soon"), Toast.LENGTH_SHORT).show() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Notifications, "Bildirişlər", tint = Mut, modifier = Modifier.size(19.dp))
+                Icon(Icons.Rounded.Notifications, s("Bildirişlər", "Notifications"), tint = Mut, modifier = Modifier.size(19.dp))
             }
             Spacer(Modifier.width(10.dp))
             Row(
@@ -394,17 +396,17 @@ fun HomeScreen(
             ) {
                 Icon(Icons.Rounded.Add, null, tint = Accent, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(5.dp))
-                Text("Cihaz", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(s("Cihaz", "Device"), color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
 
         update?.let { rel ->
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14251F)), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 12.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Yeni versiya var — ${rel.name}", color = Accent, fontWeight = FontWeight.Medium)
+                    Text(s("Yeni versiya var — ${rel.name}", "New version available — ${rel.name}"), color = Accent, fontWeight = FontWeight.Medium)
                     updateStatus?.let { Text(it, color = Amber, fontSize = 12.sp) }
                     Spacer(Modifier.height(10.dp))
-                    Button(onClick = onUpdate, shape = RoundedCornerShape(12.dp)) { Text("İndi yenilə") }
+                    Button(onClick = onUpdate, shape = RoundedCornerShape(12.dp)) { Text(s("İndi yenilə", "Update now")) }
                 }
             }
         }
@@ -412,15 +414,15 @@ fun HomeScreen(
         pairCode?.let { code ->
             Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Owly C-yə bu kodu yaz:", color = Mut, fontSize = 13.sp)
+                    Text(s("Owly C-yə bu kodu yaz:", "Enter this code in Owly C:"), color = Mut, fontSize = 13.sp)
                     Text(code, color = Amber, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                    Text("Bu kod daimidir — dəyişmir", color = Mut, fontSize = 12.sp)
+                    Text(s("Bu kod daimidir — dəyişmir", "This code is permanent — it doesn't change"), color = Mut, fontSize = 12.sp)
                 }
             }
         }
 
         if (children.isEmpty() && status == null)
-            InfoCard("Hələ cihaz yoxdur. Yuxarıdakı \"Cihaz əlavə et\" düyməsindən pairing kodu yarat və Owly C-yə yaz.")
+            InfoCard(s("Hələ cihaz yoxdur. Yuxarıdakı \"Cihaz əlavə et\" düyməsindən pairing kodu yarat və Owly C-yə yaz.", "No device yet. Create a pairing code from the \"Add device\" button above and enter it in Owly C."))
         status?.let { Text(it, color = Mut, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
 
         sel?.let { c ->
@@ -456,12 +458,12 @@ fun ChildSelectorCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(7.dp).clip(CircleShape).background(if (online) GreenC else Mut))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (online) "Onlayn" else "Oflayn", color = if (online) GreenC else Mut, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(if (online) s("Onlayn", "Online") else s("Oflayn", "Offline"), color = if (online) GreenC else Mut, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
-            IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "Yenilə", tint = Accent) }
+            IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, s("Yenilə", "Update"), tint = Accent) }
             Box {
-                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, "Menyu", tint = Mut) }
+                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, s("Menyu", "Menu"), tint = Mut) }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(Color(0xFF17283A))) {
                     if (children.size > 1) {
                         children.filter { it.id != c.id }.forEach { other ->
@@ -473,11 +475,11 @@ fun ChildSelectorCard(
                         HorizontalDivider(color = Line)
                     }
                     DropdownMenuItem(
-                        text = { Text("Adını dəyiş", color = Txt) },
+                        text = { Text(s("Adını dəyiş", "Rename"), color = Txt) },
                         leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = Accent) },
                         onClick = { menuOpen = false; renameOpen = true })
                     DropdownMenuItem(
-                        text = { Text("Cihazı sil", color = RedC) },
+                        text = { Text(s("Cihazı sil", "Delete device"), color = RedC) },
                         leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = RedC) },
                         onClick = { menuOpen = false; deleteOpen = true })
                 }
@@ -489,24 +491,24 @@ fun ChildSelectorCard(
         var newName by remember(c.id) { mutableStateOf(c.name) }
         AlertDialog(
             onDismissRequest = { renameOpen = false }, containerColor = Color(0xFF15212E),
-            title = { Text("Adını dəyiş", color = Txt) },
+            title = { Text(s("Adını dəyiş", "Rename"), color = Txt) },
             text = {
-                OutlinedTextField(newName, { newName = it }, singleLine = true, label = { Text("Cihazın adı") },
+                OutlinedTextField(newName, { newName = it }, singleLine = true, label = { Text(s("Cihazın adı", "Device name")) },
                     colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Txt, unfocusedTextColor = Txt,
                         focusedBorderColor = Accent, unfocusedBorderColor = Mut, focusedLabelColor = Accent, unfocusedLabelColor = Mut))
             },
-            confirmButton = { TextButton(onClick = { renameOpen = false; if (newName.isNotBlank()) onRename(newName.trim()) }) { Text("Yadda saxla", color = Accent, fontWeight = FontWeight.Bold) } },
-            dismissButton = { TextButton(onClick = { renameOpen = false }) { Text("Ləğv et", color = Mut) } }
+            confirmButton = { TextButton(onClick = { renameOpen = false; if (newName.isNotBlank()) onRename(newName.trim()) }) { Text(s("Yadda saxla", "Save"), color = Accent, fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton(onClick = { renameOpen = false }) { Text(s("Ləğv et", "Cancel"), color = Mut) } }
         )
     }
     if (deleteOpen) {
         AlertDialog(
             onDismissRequest = { deleteOpen = false }, containerColor = Color(0xFF15212E),
             icon = { Icon(Icons.Rounded.Delete, null, tint = RedC) },
-            title = { Text("Cihazı silmək?", color = Txt) },
-            text = { Text("\"${c.name}\" cihazı və bütün hesabatları silinəcək. Bu əməliyyat geri qaytarıla bilməz.", color = Mut) },
-            confirmButton = { TextButton(onClick = { deleteOpen = false; onDelete() }) { Text("Sil", color = RedC, fontWeight = FontWeight.Bold) } },
-            dismissButton = { TextButton(onClick = { deleteOpen = false }) { Text("Ləğv et", color = Mut) } }
+            title = { Text(s("Cihazı silmək?", "Delete device?"), color = Txt) },
+            text = { Text(s("\"${c.name}\" cihazı və bütün hesabatları silinəcək. Bu əməliyyat geri qaytarıla bilməz.", "The device \"${c.name}\" and all its reports will be deleted. This cannot be undone."), color = Mut) },
+            confirmButton = { TextButton(onClick = { deleteOpen = false; onDelete() }) { Text(s("Sil", "Delete"), color = RedC, fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton(onClick = { deleteOpen = false }) { Text(s("Ləğv et", "Cancel"), color = Mut) } }
         )
     }
 }
@@ -516,7 +518,7 @@ fun ScreenTimeCard(stat: CStat, onOpenTab: (String) -> Unit) {
     val over = stat.totalMs - DAILY_LIMIT_MS
     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1A22)), shape = RoundedCornerShape(22.dp)) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Text("Bugünkü ekran vaxtı", color = Txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(s("Bugünkü ekran vaxtı", "Today's screen time"), color = Txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BigRing(stat.totalMs.toFloat() / DAILY_LIMIT_MS)
@@ -527,24 +529,24 @@ fun ScreenTimeCard(stat: CStat, onOpenTab: (String) -> Unit) {
                     if (over > 0) {
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFF3A2A12)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("⚠ ${fmt(over)} artıq", color = Amber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(s("⚠ ${fmt(over)} artıq", "⚠ ${fmt(over)} over"), color = Amber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickTile(Modifier.weight(1f), Icons.Rounded.LocationOn, "Məkan", 0) { onOpenTab("loc") }
-                QuickTile(Modifier.weight(1f), Icons.Rounded.Phone, "Zənglər", stat.calls) { onOpenTab("calls") }
+                QuickTile(Modifier.weight(1f), Icons.Rounded.LocationOn, s("Məkan", "Location"), 0) { onOpenTab("loc") }
+                QuickTile(Modifier.weight(1f), Icons.Rounded.Phone, s("Zənglər", "Calls"), stat.calls) { onOpenTab("calls") }
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickTile(Modifier.weight(1f), Icons.Rounded.ChatBubbleOutline, "Mesajlar", stat.msgs) { onOpenTab("msg") }
-                QuickTile(Modifier.weight(1f), Icons.Rounded.Notifications, "Bildirişlər", 0) { onOpenTab("notif") }
+                QuickTile(Modifier.weight(1f), Icons.Rounded.ChatBubbleOutline, s("Mesajlar", "Messages"), stat.msgs) { onOpenTab("msg") }
+                QuickTile(Modifier.weight(1f), Icons.Rounded.Notifications, s("Bildirişlər", "Notifications"), 0) { onOpenTab("notif") }
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickTile(Modifier.weight(1f), Icons.Rounded.Block, "Bloklananlar", stat.blocked) { onOpenTab("apps") }
+                QuickTile(Modifier.weight(1f), Icons.Rounded.Block, s("Bloklananlar", "Blocked"), stat.blocked) { onOpenTab("apps") }
                 Spacer(Modifier.weight(1f))
             }
         }
@@ -555,29 +557,29 @@ fun ScreenTimeCard(stat: CStat, onOpenTab: (String) -> Unit) {
 fun RemoteControlCard(c: Api.Child, onLock: (Boolean) -> Unit, onRing: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Uzaqdan idarə", color = Txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(s("Uzaqdan idarə", "Remote control"), color = Txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (c.locked) {
                     Button(onClick = { onLock(false) }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Amber)) {
                         Icon(Icons.Rounded.LockOpen, null, tint = Color(0xFF2A1E05), modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(7.dp)); Text("Kiliddən çıxar", color = Color(0xFF2A1E05), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Spacer(Modifier.width(7.dp)); Text(s("Kiliddən çıxar", "Unlock"), color = Color(0xFF2A1E05), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 } else {
                     OutlinedButton(onClick = { onLock(true) }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) {
                         Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(7.dp)); Text("Kilidlə", fontSize = 13.sp)
+                        Spacer(Modifier.width(7.dp)); Text(s("Kilidlə", "Lock"), fontSize = 13.sp)
                     }
                 }
                 OutlinedButton(onClick = onRing, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) {
                     Icon(Icons.Rounded.VolumeUp, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(7.dp)); Text("Telefonu tap", fontSize = 13.sp)
+                    Spacer(Modifier.width(7.dp)); Text(s("Telefonu tap", "Find phone"), fontSize = 13.sp)
                 }
             }
             if (c.locked) {
                 Spacer(Modifier.height(8.dp))
-                Text("🔒 Telefon kilidlidir", color = Amber, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(s("🔒 Telefon kilidlidir", "🔒 Phone is locked"), color = Amber, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -634,15 +636,15 @@ fun ReportScreen(child: Api.Child?) {
         loading = false
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-        Text("Hesabat", color = Txt, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(s("Hesabat", "Report"), color = Txt, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         child?.let { Text(it.name, color = Mut, fontSize = 13.sp) }
         Spacer(Modifier.height(16.dp))
-        Segment(listOf("Gün", "Həftə", "Ay"), span) { span = it }
+        Segment(listOf(s("Gün", "Day"), s("Həftə", "Week"), s("Ay", "Month")), span) { span = it }
         Spacer(Modifier.height(16.dp))
         when {
-            child == null -> InfoCard("Hələ cihaz yoxdur.")
-            loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
-            days.isEmpty() -> InfoCard("Hələ hesabat gəlməyib. Cihazda \"Usage access\" verilməlidir.")
+            child == null -> InfoCard(s("Hələ cihaz yoxdur.", "No device yet."))
+            loading -> Text(s("Yüklənir...", "Loading..."), color = Mut, fontSize = 13.sp)
+            days.isEmpty() -> InfoCard(s("Hələ hesabat gəlməyib. Cihazda \"Usage access\" verilməlidir.", "No report yet. The device needs \"Usage access\"."))
             else -> {
                 val count = when (span) { 0 -> 1; 1 -> 7; else -> 30 }
                 val set = days.take(count).reversed()
@@ -667,7 +669,7 @@ fun ReportScreen(child: Api.Child?) {
                 set.forEach { d -> d.apps.forEach { agg[it.label] = (agg[it.label] ?: 0L) + it.ms } }
                 val topApps = agg.entries.sortedByDescending { it.value }.take(6)
                 if (topApps.isNotEmpty()) {
-                    SectionLabel("Ən çox istifadə olunanlar")
+                    SectionLabel(s("Ən çox istifadə olunanlar", "Most used"))
                     val maxA = (topApps.maxOfOrNull { it.value } ?: 1L).coerceAtLeast(1L)
                     topApps.forEach { (label, ms) ->
                         Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(bottom = 10.dp)) {
@@ -711,7 +713,7 @@ fun Segment(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
 fun dayLabel(date: String): String {
     return try {
         val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date) ?: return date.substringAfterLast('-')
-        val names = arrayOf("B", "B.e", "Ç.a", "Ç", "C.a", "C", "Ş")
+        val names = arrayOf(s("B", "Sun"), s("B.e", "Mon"), s("Ç.a", "Tue"), s("Ç", "Wed"), s("C.a", "Thu"), s("C", "Fri"), s("Ş", "Sat"))
         val cal = java.util.Calendar.getInstance().apply { time = d }
         names[(cal.get(java.util.Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
     } catch (e: Exception) { date.substringAfterLast('-') }
@@ -728,7 +730,7 @@ fun ChildDetail(c: Api.Child, tab: String, onTab: (String) -> Unit, onBack: () -
         days = r; loading = false
     }
 
-    val tabs = listOf("loc" to "Yer", "time" to "Ekran vaxtı", "apps" to "Tətbiqlər", "notif" to "Bildirişlər", "calls" to "Zənglər", "msg" to "Mesajlar", "live" to "Canlı")
+    val tabs = listOf("loc" to s("Yer", "Location"), "time" to s("Ekran vaxtı", "Screen time"), "apps" to s("Tətbiqlər", "Apps"), "notif" to s("Bildirişlər", "Notifications"), "calls" to s("Zənglər", "Calls"), "msg" to s("Mesajlar", "Messages"), "live" to s("Canlı", "Live"))
 
     val online = (System.currentTimeMillis() / 1000 - c.lastSeen) < 180
     Column(Modifier.fillMaxSize().padding(18.dp)) {
@@ -746,7 +748,7 @@ fun ChildDetail(c: Api.Child, tab: String, onTab: (String) -> Unit, onBack: () -
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
             Box(Modifier.size(7.dp).clip(CircleShape).background(if (online) GreenC else Mut))
             Spacer(Modifier.width(6.dp))
-            Text(if (online) "Onlayn" else "Oflayn", color = if (online) GreenC else Mut, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(if (online) s("Onlayn", "Online") else s("Oflayn", "Offline"), color = if (online) GreenC else Mut, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -795,30 +797,30 @@ fun LocPane(c: Api.Child) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 Text("${"%.5f".format(c.lat)}, ${"%.5f".format(c.lng)}", color = Txt, fontWeight = FontWeight.Medium)
                 // locTs comes from the child in SECONDS; tfmt expects millis.
-                val locLabel = c.locTs?.takeIf { it > 0 }?.let { "son yenilənmə: ${tfmt(it * 1000)}" } ?: "son yenilənmə bir az əvvəl"
+                val locLabel = c.locTs?.takeIf { it > 0 }?.let { s("son yenilənmə: ${tfmt(it * 1000)}", "updated: ${tfmt(it * 1000)}") } ?: s("son yenilənmə bir az əvvəl", "updated a moment ago")
                 Text(locLabel, color = Mut, fontSize = 12.sp)
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = {
                     val uri = Uri.parse("geo:${c.lat},${c.lng}?q=${c.lat},${c.lng}(${c.name})")
                     try { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                     catch (e: Exception) { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://maps.google.com/?q=${c.lat},${c.lng}"))) }
-                }, shape = RoundedCornerShape(12.dp)) { Text("Naviqasiyada aç") }
+                }, shape = RoundedCornerShape(12.dp)) { Text(s("Naviqasiyada aç", "Open in navigation")) }
             }
         }
-    } else Text("Hələ məkan gəlməyib", color = Mut, fontSize = 13.sp)
+    } else Text(s("Hələ məkan gəlməyib", "No location yet"), color = Mut, fontSize = 13.sp)
 }
 
 @Composable
 fun TimePane(today: Api.DayUsage?, loading: Boolean) {
     when {
-        loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
+        loading -> Text(s("Yüklənir...", "Loading..."), color = Mut, fontSize = 13.sp)
         today == null -> Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp)) {
-            Text("Hələ hesabat gəlməyib. Cihazda \"Usage access\" icazəsi verilməlidir.", color = Mut, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+            Text(s("Hələ hesabat gəlməyib. Cihazda \"Usage access\" icazəsi verilməlidir.", "No report yet. The device needs \"Usage access\" permission."), color = Mut, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
         }
         else -> {
             Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Bu gün ümumi", color = Mut, fontSize = 13.sp)
+                    Text(s("Bu gün ümumi", "Total today"), color = Mut, fontSize = 13.sp)
                     Text(fmt(today.totalMs), color = Accent, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 }
             }
@@ -860,7 +862,7 @@ fun AppsPane(c: Api.Child) {
             val ok = withContext(Dispatchers.IO) { try { Api.setBlocked(ctx, c.id, nb); true } catch (e: Exception) { false } }
             if (!ok) {
                 blocked = prev
-                Toast.makeText(ctx, "Yadda saxlanmadı — serverə qoşulmaq olmadı", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, s("Yadda saxlanmadı — serverə qoşulmaq olmadı", "Not saved — couldn't reach the server"), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -875,7 +877,7 @@ fun AppsPane(c: Api.Child) {
         limits = nm
         scope.launch {
             val ok = withContext(Dispatchers.IO) { try { Api.setLimits(ctx, c.id, nm); true } catch (e: Exception) { false } }
-            if (!ok) { limits = prev; Toast.makeText(ctx, "Yadda saxlanmadı — server?", Toast.LENGTH_SHORT).show() }
+            if (!ok) { limits = prev; Toast.makeText(ctx, s("Yadda saxlanmadı — server?", "Not saved — server?"), Toast.LENGTH_SHORT).show() }
         }
     }
 
@@ -885,8 +887,8 @@ fun AppsPane(c: Api.Child) {
     }
 
     when {
-        loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
-        apps.isEmpty() -> InfoCard("Hələ tətbiq siyahısı gəlməyib. Cihazda icazələr verilməlidir.")
+        loading -> Text(s("Yüklənir...", "Loading..."), color = Mut, fontSize = 13.sp)
+        apps.isEmpty() -> InfoCard(s("Hələ tətbiq siyahısı gəlməyib. Cihazda icazələr verilməlidir.", "No app list yet. Permissions must be granted on the device."))
         else -> {
             val blockedApps = apps.filter { blocked.contains(it.pkg) }
             // Apps with a time window (but not blocked) get their own group at the
@@ -896,7 +898,7 @@ fun AppsPane(c: Api.Child) {
 
             if (blockedApps.isNotEmpty()) {
                 Row(Modifier.padding(start = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("🚫 Bloklanmış", color = RedC, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(s("🚫 Bloklanmış", "🚫 Blocked"), color = RedC, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
                     Text("${blockedApps.size}", color = Mut, fontSize = 12.sp)
                 }
@@ -906,7 +908,7 @@ fun AppsPane(c: Api.Child) {
 
             if (scheduledApps.isNotEmpty()) {
                 Row(Modifier.padding(start = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("🕐 Vaxt cədvəli", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(s("🕐 Vaxt cədvəli", "🕐 Time schedule"), color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
                     Text("${scheduledApps.size}", color = Mut, fontSize = 12.sp)
                 }
@@ -922,11 +924,11 @@ fun AppsPane(c: Api.Child) {
             }
 
             Row(Modifier.padding(start = 4.dp, top = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Açıq", color = Mut, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(s("Açıq", "Open"), color = Mut, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 Text("${openApps.size}", color = Mut, fontSize = 12.sp)
             }
-            if (openApps.isEmpty()) Text("Hamısı bloklanıb və ya cədvəldə.", color = Mut, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
+            if (openApps.isEmpty()) Text(s("Hamısı bloklanıb və ya cədvəldə.", "All are blocked or scheduled."), color = Mut, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
             openApps.forEach { app -> key(app.pkg) { AppRow(app, false, limits[app.pkg] ?: Api.AppLimit(), { toggle(app, it) }, { setLimit(app, it) }, { saveLimit(app, it) }) } }
         }
     }
@@ -938,12 +940,12 @@ fun AppRow(app: Api.AppRec, isBlocked: Boolean, limit: Api.AppLimit, onToggle: (
     var schedOpen by remember { mutableStateOf(false) }
     val limitMin = limit.min
     val limitLabel = when {
-        limitMin <= 0 -> "Limit yox"
+        limitMin <= 0 -> s("Limit yox", "No limit")
         limitMin % 60 == 0 -> "${limitMin / 60} saat"
-        limitMin < 60 -> "$limitMin dəq"
+        limitMin < 60 -> s("$limitMin dəq", "$limitMin min")
         else -> "${limitMin / 60}s ${limitMin % 60}d"
     }
-    val winLabel = if (limit.winOn) "${limit.start}–${limit.end}" else "Cədvəl"
+    val winLabel = if (limit.winOn) "${limit.start}–${limit.end}" else s("Cədvəl", "Schedule")
     Card(
         colors = CardDefaults.cardColors(containerColor = if (isBlocked) Color(0xFF1F1518) else CardC),
         shape = RoundedCornerShape(16.dp),
@@ -969,7 +971,7 @@ fun AppRow(app: Api.AppRec, isBlocked: Boolean, limit: Api.AppLimit, onToggle: (
                             Text(limitLabel, color = if (limitMin > 0) Accent else Mut, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(Color(0xFF17283A))) {
-                            listOf("Limitsiz" to 0, "30 dəqiqə" to 30, "1 saat" to 60, "2 saat" to 120, "3 saat" to 180).forEach { (lbl, m) ->
+                            listOf(s("Limitsiz", "Unlimited") to 0, s("30 dəqiqə", "30 minutes") to 30, s("1 saat", "1 hour") to 60, s("2 saat", "2 hours") to 120, s("3 saat", "3 hours") to 180).forEach { (lbl, m) ->
                                 DropdownMenuItem(text = { Text(lbl, color = if (m == limitMin) Accent else Txt) }, onClick = { menuOpen = false; onSetLimit(m) })
                             }
                         }
@@ -1008,30 +1010,30 @@ fun ScheduleDialog(appLabel: String, initial: Api.AppLimit, onDismiss: () -> Uni
     var days by remember { mutableStateOf(initial.days) }
     var start by remember { mutableStateOf(initial.start) }
     var end by remember { mutableStateOf(initial.end) }
-    val dayNames = listOf("B.e", "Ç.a", "Ç", "C.a", "C", "Ş", "B")
+    val dayNames = listOf(s("B.e", "Mon"), s("Ç.a", "Tue"), s("Ç", "Wed"), s("C.a", "Thu"), s("C", "Fri"), s("Ş", "Sat"), s("B", "Sun"))
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF13202E),
         confirmButton = {
             TextButton(onClick = { onSave(initial.copy(winOn = winOn, days = days, start = start, end = end)) }) {
-                Text("Yadda saxla", color = Accent, fontWeight = FontWeight.Bold)
+                Text(s("Yadda saxla", "Save"), color = Accent, fontWeight = FontWeight.Bold)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Ləğv", color = Mut) } },
-        title = { Text("$appLabel — vaxt cədvəli", color = Txt, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(s("Ləğv", "Cancel"), color = Mut) } },
+        title = { Text(s("$appLabel — vaxt cədvəli", "$appLabel — time schedule"), color = Txt, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
         text = {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Vaxt aralığı", color = Txt, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        Text("Yalnız seçilən gün və saatlarda açıq", color = Mut, fontSize = 11.sp)
+                        Text(s("Vaxt aralığı", "Time range"), color = Txt, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text(s("Yalnız seçilən gün və saatlarda açıq", "Open only on the selected days and hours"), color = Mut, fontSize = 11.sp)
                     }
                     Switch(checked = winOn, onCheckedChange = { winOn = it },
                         colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = Color.White))
                 }
                 if (winOn) {
                     Spacer(Modifier.height(14.dp))
-                    Text("GÜNLƏR", color = Mut, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(s("GÜNLƏR", "DAYS"), color = Mut, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         dayNames.forEachIndexed { i, nm ->
@@ -1047,14 +1049,14 @@ fun ScheduleDialog(appLabel: String, initial: Api.AppLimit, onDismiss: () -> Uni
                         }
                     }
                     Spacer(Modifier.height(14.dp))
-                    Text("SAAT ARALIĞI", color = Mut, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(s("SAAT ARALIĞI", "TIME RANGE"), color = Mut, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TimeField("Açılış", start, { start = it }, Modifier.weight(1f), ctx)
-                        TimeField("Bağlanış", end, { end = it }, Modifier.weight(1f), ctx)
+                        TimeField(s("Açılış", "Opens"), start, { start = it }, Modifier.weight(1f), ctx)
+                        TimeField(s("Bağlanış", "Closes"), end, { end = it }, Modifier.weight(1f), ctx)
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text("Gün seçilməsə: hər gün. Qalan vaxt tətbiq avtomatik bağlanır.", color = Mut, fontSize = 11.sp)
+                    Text(s("Gün seçilməsə: hər gün. Qalan vaxt tətbiq avtomatik bağlanır.", "If no day is selected: every day. The app closes automatically the rest of the time."), color = Mut, fontSize = 11.sp)
                 }
             }
         }
@@ -1106,8 +1108,8 @@ fun CallsPane(c: Api.Child) {
         loading = false
     }
     when {
-        loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
-        calls.isEmpty() -> InfoCard("Hələ zəng siyahısı gəlməyib. Cihazda zəng jurnalı icazəsi verilməlidir.")
+        loading -> Text(s("Yüklənir...", "Loading..."), color = Mut, fontSize = 13.sp)
+        calls.isEmpty() -> InfoCard(s("Hələ zəng siyahısı gəlməyib. Cihazda zəng jurnalı icazəsi verilməlidir.", "No calls yet. The device needs call-log permission."))
         else -> {
             FeedToolbar(calls.size, selMode, selected.size,
                 onEnter = { selMode = true }, onCancel = { selMode = false; selected = emptySet() },
@@ -1122,10 +1124,10 @@ fun CallsPane(c: Api.Child) {
                 })
             calls.forEach { call ->
                 val (icon, color, label) = when (call.type) {
-                    "in" -> Triple(Icons.Rounded.CallReceived, GreenC, "Gələn")
-                    "out" -> Triple(Icons.Rounded.CallMade, Accent2, "Gedən")
-                    "missed" -> Triple(Icons.Rounded.CallMissed, RedC, "Buraxılmış")
-                    else -> Triple(Icons.Rounded.Phone, Mut, "Zəng")
+                    "in" -> Triple(Icons.Rounded.CallReceived, GreenC, s("Gələn", "Incoming"))
+                    "out" -> Triple(Icons.Rounded.CallMade, Accent2, s("Gedən", "Outgoing"))
+                    "missed" -> Triple(Icons.Rounded.CallMissed, RedC, s("Buraxılmış", "Missed"))
+                    else -> Triple(Icons.Rounded.Phone, Mut, s("Zəng", "Call"))
                 }
                 val isSel = selected.contains(call.key)
                 Card(colors = CardDefaults.cardColors(containerColor = if (isSel) Color(0xFF123A33) else CardC), shape = RoundedCornerShape(16.dp),
@@ -1168,8 +1170,8 @@ fun NotifPane(c: Api.Child) {
         }
     }
     when {
-        loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
-        items.isEmpty() -> InfoCard("Hələ bildiriş gəlməyib. Cihazda \"Bildiriş icazəsi\" verilməlidir (İcazələr və qoruma).")
+        loading -> Text(s("Yüklənir...", "Loading..."), color = Mut, fontSize = 13.sp)
+        items.isEmpty() -> InfoCard(s("Hələ bildiriş gəlməyib. Cihazda \"Bildiriş icazəsi\" verilməlidir (İcazələr və qoruma).", "No notifications yet. The device needs \"Notification access\" (Permissions & protection)."))
         else -> {
             FeedToolbar(items.size, selMode, selected.size,
                 onEnter = { selMode = true }, onCancel = { selMode = false; selected = emptySet() },
@@ -1224,8 +1226,8 @@ fun MsgPane(c: Api.Child) {
         loading = false
     }
     when {
-        loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
-        msgs.isEmpty() -> InfoCard("Hələ mesaj siyahısı gəlməyib. Cihazda SMS icazəsi verilməlidir.")
+        loading -> Text(s("Yüklənir...", "Loading..."), color = Mut, fontSize = 13.sp)
+        msgs.isEmpty() -> InfoCard(s("Hələ mesaj siyahısı gəlməyib. Cihazda SMS icazəsi verilməlidir.", "No messages yet. The device needs SMS permission."))
         else -> {
             FeedToolbar(msgs.size, selMode, selected.size,
                 onEnter = { selMode = true }, onCancel = { selMode = false; selected = emptySet() },
@@ -1274,14 +1276,14 @@ fun FeedToolbar(total: Int, selMode: Boolean, selCount: Int,
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Delete, null, tint = Accent, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(5.dp))
-                Text("Seç / Sil", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(s("Seç / Sil", "Select / Delete"), color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         } else {
-            Icon(Icons.Rounded.Close, "ləğv", tint = Mut, modifier = Modifier.size(22.dp).clickable { onCancel() })
+            Icon(Icons.Rounded.Close, s("ləğv", "cancel"), tint = Mut, modifier = Modifier.size(22.dp).clickable { onCancel() })
             Spacer(Modifier.width(10.dp))
-            Text("$selCount seçildi", color = Txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(s("$selCount seçildi", "$selCount selected"), color = Txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            Text("Hamısını sil", color = RedC, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            Text(s("Hamısını sil", "Delete all"), color = RedC, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0x22FF5A5A)).clickable { onClearAll() }.padding(horizontal = 11.dp, vertical = 7.dp))
             Spacer(Modifier.width(8.dp))
             val en = selCount > 0
@@ -1290,7 +1292,7 @@ fun FeedToolbar(total: Int, selMode: Boolean, selCount: Int,
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Delete, null, tint = if (en) Color.White else Mut, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Sil ($selCount)", color = if (en) Color.White else Mut, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(s("Sil ($selCount)", "Delete ($selCount)"), color = if (en) Color.White else Mut, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1347,19 +1349,19 @@ fun LivePane(c: Api.Child) {
             Box(Modifier.fillMaxWidth().height(420.dp), contentAlignment = Alignment.Center) {
                 val f = frame
                 if (f != null) {
-                    Image(f, "Canlı ekran", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    Image(f, s("Canlı ekran", "Live screen"), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                 } else {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = Accent)
                         Spacer(Modifier.height(12.dp))
-                        Text("Ekran gözlənilir...", color = Mut, fontSize = 13.sp)
+                        Text(s("Ekran gözlənilir...", "Waiting for screen..."), color = Mut, fontSize = 13.sp)
                     }
                 }
             }
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            if (ts > 0) "son kadr: ${tfmt(ts * 1000)} · canlı" else "Cihazda Accessibility açıq olmalıdır. Başlaması 15 saniyəyədək çəkə bilər.",
+            if (ts > 0) s("son kadr: ${tfmt(ts * 1000)} · canlı", "last frame: ${tfmt(ts * 1000)} · live") else s("Cihazda Accessibility açıq olmalıdır. Başlaması 15 saniyəyədək çəkə bilər.", "Accessibility must be on on the device. It can take up to 15 seconds to start."),
             color = Mut, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp)
         )
     }
@@ -1371,8 +1373,8 @@ fun SoonPane() {
         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Rounded.Bolt, null, tint = Accent, modifier = Modifier.size(28.dp))
             Spacer(Modifier.height(8.dp))
-            Text("Bu funksiya növbəti mərhələdə", color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text("zəng/mesaj siyahısı, tətbiq bloklama və canlı ekran tezliklə", color = Mut, fontSize = 12.sp)
+            Text(s("Bu funksiya növbəti mərhələdə", "This feature is coming in a later stage"), color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(s("zəng/mesaj siyahısı, tətbiq bloklama və canlı ekran tezliklə", "call/message list, app blocking and live screen coming soon"), color = Mut, fontSize = 12.sp)
         }
     }
 }
@@ -1385,27 +1387,28 @@ fun SettingsScreen(onLogout: () -> Unit) {
     var updStatus by remember { mutableStateOf<String?>(null) }
     var pin by remember { mutableStateOf<String?>(null) }
     var pinDialog by remember { mutableStateOf(false) }
+    var langDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { pin = withContext(Dispatchers.IO) { try { Api.getPin(ctx) } catch (e: Exception) { null } } }
 
     fun checkUpdate() {
-        updStatus = "Yoxlanılır..."
+        updStatus = s("Yoxlanılır...", "Checking...")
         scope.launch {
             val rel = withContext(Dispatchers.IO) { Updater.fetchLatest() }
             if (rel != null && Updater.isNewer(rel)) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !Updater.canInstall(ctx)) {
                     ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName)))
-                    updStatus = "Naməlum mənbə icazəsini ver, sonra yenidən yoxla"
+                    updStatus = s("Naməlum mənbə icazəsini ver, sonra yenidən yoxla", "Allow unknown sources, then check again")
                     return@launch
                 }
-                updStatus = "Yeni versiya (${rel.name}) endirilir..."
+                updStatus = s("Yeni versiya (${rel.name}) endirilir...", "Downloading new version (${rel.name})...")
                 val f = withContext(Dispatchers.IO) { Updater.downloadApk(ctx, rel.apkUrl) }
-                if (f != null) { updStatus = "Quraşdırılır..."; Updater.installApk(ctx, f) } else updStatus = "Endirmə alınmadı"
-            } else updStatus = "Ən son versiyadasınız ✓"
+                if (f != null) { updStatus = s("Quraşdırılır...", "Installing..."); Updater.installApk(ctx, f) } else updStatus = s("Endirmə alınmadı", "Download failed")
+            } else updStatus = s("Ən son versiyadasınız ✓", "You're on the latest version ✓")
         }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-        Text("Ayarlar", color = Txt, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(s("Ayarlar", "Settings"), color = Txt, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 2.dp, bottom = 10.dp)) {
             Image(painterResource(R.drawable.owl), null, modifier = Modifier.size(28.dp))
@@ -1415,26 +1418,58 @@ fun SettingsScreen(onLogout: () -> Unit) {
             Text("v${BuildConfig.VERSION_NAME}", color = Mut, fontSize = 12.sp)
         }
 
-        SectionLabel("Təhlükəsizlik")
+        SectionLabel(s("Dil", "Language"))
+        Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
+            SettingsRow(Icons.Rounded.Language, "Dil / Language", if (Lang.en) "English" else "Azərbaycan") { langDialog = true }
+        }
+
+        SectionLabel(s("Təhlükəsizlik", "Security"))
         Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
             SettingsRow(
-                Icons.Rounded.Security, "Silmə PIN-i",
-                if (pin.isNullOrEmpty()) "təyin edilməyib — cihaz tətbiqi silə bilər" else "silmə və ayarlar PIN-lə qorunur",
-                badge = if (pin.isNullOrEmpty()) null else "Aktiv",
+                Icons.Rounded.Security, s("Silmə PIN-i", "Delete PIN"),
+                if (pin.isNullOrEmpty()) s("təyin edilməyib — cihaz tətbiqi silə bilər", "not set — the device could delete the app") else s("silmə və ayarlar PIN-lə qorunur", "delete & settings are PIN-protected"),
+                badge = if (pin.isNullOrEmpty()) null else s("Aktiv", "Active"),
                 subColor = if (pin.isNullOrEmpty()) RedC else Mut
             ) { pinDialog = true }
         }
 
-        SectionLabel("Tətbiq")
+        SectionLabel(s("Tətbiq", "App"))
         Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
-            SettingsRow(Icons.Rounded.Refresh, "Yeniləmələri yoxla", updStatus ?: "Owly P v${BuildConfig.VERSION_NAME}") { checkUpdate() }
+            SettingsRow(Icons.Rounded.Refresh, s("Yeniləmələri yoxla", "Check for updates"), updStatus ?: "Owly P v${BuildConfig.VERSION_NAME}") { checkUpdate() }
         }
 
         Spacer(Modifier.height(4.dp))
         OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) {
-            Text("Çıxış", color = RedC, fontWeight = FontWeight.Bold)
+            Text(s("Çıxış", "Log out"), color = RedC, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(8.dp))
+    }
+
+    if (langDialog) {
+        AlertDialog(
+            onDismissRequest = { langDialog = false },
+            containerColor = Color(0xFF15212E),
+            icon = { Icon(Icons.Rounded.Language, null, tint = Accent) },
+            title = { Text(s("Dil seçin", "Choose language"), color = Txt, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    listOf("az" to "🇦🇿  Azərbaycan", "en" to "🇬🇧  English").forEach { (code, label) ->
+                        val on = Lang.code == code
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp))
+                                .background(if (on) Color(0xFF123A33) else Color.Transparent)
+                                .clickable { Lang.set(ctx, code); langDialog = false }
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(label, color = Txt, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                            if (on) Icon(Icons.Rounded.Check, null, tint = Accent, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { langDialog = false }) { Text(s("Bağla", "Close"), color = Mut) } }
+        )
     }
 
     if (pinDialog) {
@@ -1443,17 +1478,17 @@ fun SettingsScreen(onLogout: () -> Unit) {
             onDismissRequest = { pinDialog = false },
             containerColor = Color(0xFF15212E),
             icon = { Icon(Icons.Rounded.Security, null, tint = Accent) },
-            title = { Text("Silmə / ayarlar PIN-i", color = Txt) },
+            title = { Text(s("Silmə / ayarlar PIN-i", "Delete / settings PIN"), color = Txt) },
             text = {
                 Column {
-                    Text("Cihazda Owly C-ni silmək, dayandırmaq və ya icazələri dəyişmək üçün bu PIN tələb olunacaq. Cihaz PIN-i bilmədən heç nə edə bilməz. Boş saxlasan qoruma sönür.",
+                    Text(s("Cihazda Owly C-ni silmək, dayandırmaq və ya icazələri dəyişmək üçün bu PIN tələb olunacaq. Cihaz PIN-i bilmədən heç nə edə bilməz. Boş saxlasan qoruma sönür.", "This PIN will be required to delete, stop, or change permissions of Owly C on the device. Without the PIN the device can do nothing. Leave it empty to turn protection off."),
                         color = Mut, fontSize = 13.sp)
                     Spacer(Modifier.height(14.dp))
                     OutlinedTextField(
                         value = input,
                         onValueChange = { input = it.take(32) },
                         singleLine = true,
-                        label = { Text("PIN / parol (ən azı 4 simvol)") },
+                        label = { Text(s("PIN / parol (ən azı 4 simvol)", "PIN / password (at least 4 characters)")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Txt, unfocusedTextColor = Txt,
@@ -1466,18 +1501,18 @@ fun SettingsScreen(onLogout: () -> Unit) {
                 TextButton(onClick = {
                     val p = input.trim()
                     if (p.isNotEmpty() && p.length < 4) {
-                        Toast.makeText(ctx, "PIN ən azı 4 simvol olmalıdır", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, s("PIN ən azı 4 simvol olmalıdır", "PIN must be at least 4 characters"), Toast.LENGTH_SHORT).show()
                         return@TextButton
                     }
                     pinDialog = false
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { try { Api.setPin(ctx, p); true } catch (e: Exception) { false } }
-                        if (ok) { pin = p; Toast.makeText(ctx, if (p.isEmpty()) "Qoruma söndürüldü" else "PIN yadda saxlanıldı", Toast.LENGTH_SHORT).show() }
-                        else Toast.makeText(ctx, "Yadda saxlanmadı — server?", Toast.LENGTH_SHORT).show()
+                        if (ok) { pin = p; Toast.makeText(ctx, if (p.isEmpty()) s("Qoruma söndürüldü", "Protection turned off") else s("PIN yadda saxlanıldı", "PIN saved"), Toast.LENGTH_SHORT).show() }
+                        else Toast.makeText(ctx, s("Yadda saxlanmadı — server?", "Not saved — server?"), Toast.LENGTH_SHORT).show()
                     }
-                }) { Text(if (input.trim().isEmpty()) "Qorumanı söndür" else "Yadda saxla", color = Accent, fontWeight = FontWeight.Bold) }
+                }) { Text(if (input.trim().isEmpty()) s("Qorumanı söndür", "Turn off protection") else s("Yadda saxla", "Save"), color = Accent, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { pinDialog = false }) { Text("Ləğv et", color = Mut) } }
+            dismissButton = { TextButton(onClick = { pinDialog = false }) { Text(s("Ləğv et", "Cancel"), color = Mut) } }
         )
     }
 }
@@ -1510,7 +1545,7 @@ fun SettingsRow(icon: ImageVector, title: String, sub: String, badge: String? = 
 
 fun fmt(ms: Long): String {
     val m = ms / 60000; val h = m / 60; val mm = m % 60
-    return when { m < 1 -> "0 dəq"; h > 0 -> "$h saat $mm dəq"; else -> "$mm dəq" }
+    return when { m < 1 -> s("0 dəq", "0 min"); h > 0 -> s("$h saat $mm dəq", "$h h $mm min"); else -> s("$mm dəq", "$mm min") }
 }
 
 fun tfmt(ts: Long): String =

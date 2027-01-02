@@ -35,7 +35,7 @@ object Api {
 
     // Parse a response body as JSON, surfacing a non-JSON 200 as ApiException instead of an uncaught JSONException.
     private fun parseObj(text: String): JSONObject =
-        try { JSONObject(text) } catch (e: Exception) { throw ApiException("Serverdən düzgün cavab gəlmədi") }
+        try { JSONObject(text) } catch (e: Exception) { throw ApiException(s("Serverdən düzgün cavab gəlmədi", "Server returned an invalid response")) }
 
     private fun request(ctx: Context, method: String, path: String, body: JSONObject? = null, auth: Boolean = false): String {
         val conn = (URL(baseUrl(ctx) + path).openConnection() as HttpURLConnection).apply {
@@ -54,7 +54,7 @@ object Api {
             ?.bufferedReader()?.use { it.readText() } ?: ""
         if (code !in 200..299) {
             val detail = try { JSONObject(text).optString("detail", text) } catch (e: Exception) { text }
-            throw ApiException(detail.ifBlank { "Xəta ($code)" }, code)
+            throw ApiException(detail.ifBlank { s("Xəta ($code)", "Error ($code)") }, code)
         }
         return text
     }
@@ -63,7 +63,7 @@ object Api {
         val r = parseObj(request(ctx, "POST", "/parent/register",
             JSONObject().put("username", user).put("password", pass)))
         val t = r.optString("token", "")
-        if (t.isBlank()) throw ApiException("Token alınmadı")
+        if (t.isBlank()) throw ApiException(s("Token alınmadı", "Couldn't get token"))
         setToken(ctx, t); return t
     }
 
@@ -71,14 +71,14 @@ object Api {
         val r = parseObj(request(ctx, "POST", "/parent/login",
             JSONObject().put("username", user).put("password", pass)))
         val t = r.optString("token", "")
-        if (t.isBlank()) throw ApiException("Token alınmadı")
+        if (t.isBlank()) throw ApiException(s("Token alınmadı", "Couldn't get token"))
         setToken(ctx, t); return t
     }
 
     fun newPairCode(ctx: Context): String {
         val r = parseObj(request(ctx, "POST", "/parent/pair/new", JSONObject(), auth = true))
         val code = r.optString("code", "")
-        if (code.isBlank()) throw ApiException("Kod alınmadı")
+        if (code.isBlank()) throw ApiException(s("Kod alınmadı", "Couldn't get code"))
         return code
     }
 
