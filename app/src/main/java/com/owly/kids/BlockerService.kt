@@ -488,17 +488,29 @@ class BlockerService : AccessibilityService() {
         } catch (e: Exception) { false }
     }
 
-    /** The Start/confirm button node on the cast dialog (never the Cancel button). */
+    /** The Start/confirm button node on the cast dialog: never Cancel, never the
+     *  Android-14 "scope" selector. Because that spinner sits ABOVE the real button
+     *  and its label also matches "paylaş", a plain first-match taps the dropdown
+     *  open instead of confirming. So collect every confirm-word match (minus cancel
+     *  and scope), then pick a real Button, lowest on screen — the confirm button is
+     *  at the dialog's bottom, below the scope selector. */
     private fun findStartNode(node: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
-        if (node == null || depth > 40) return null
+        val cands = ArrayList<AccessibilityNodeInfo>()
+        collectStartCandidates(node, 0, cands)
+        return cands.maxByOrNull {
+            val r = Rect(); it.getBoundsInScreen(r)
+            (if (it.className?.toString() == "android.widget.Button") 1_000_000 else 0) + r.centerY()
+        }
+    }
+
+    private fun collectStartCandidates(node: AccessibilityNodeInfo?, depth: Int, out: ArrayList<AccessibilityNodeInfo>) {
+        if (node == null || depth > 40) return
         val t = ((node.text?.toString() ?: "") + " " + (node.contentDescription?.toString() ?: "")).lowercase().trim()
         val isCancel = CANCEL_WORDS.any { t.contains(it) }
-        if (t.isNotEmpty() && t.length <= 22 && !isCancel &&
-            START_WORDS.any { t == it || t.startsWith(it) || t.contains(it) }) return node
-        for (i in 0 until node.childCount) {
-            findStartNode(node.getChild(i), depth + 1)?.let { return it }
-        }
-        return null
+        val isScope = SCOPE_WORDS.any { t.contains(it) }
+        if (t.isNotEmpty() && t.length <= 24 && !isCancel && !isScope &&
+            START_WORDS.any { t == it || t.startsWith(it) || t.contains(it) }) out.add(node)
+        for (i in 0 until node.childCount) collectStartCandidates(node.getChild(i), depth + 1, out)
     }
 
     /**
@@ -601,7 +613,10 @@ class BlockerService : AccessibilityService() {
         // Samsung's "İndi başlayın" (Start now) — which does NOT start with "başla" —
         // are still recognized.
         val isCancel = CANCEL_WORDS.any { t.contains(it) }
-        if (t.isNotEmpty() && t.length <= 22 && !isCancel &&
+        // Skip the Android-14 cast "scope" selector ("Bütün ekranı paylaşın" etc.);
+        // harmless elsewhere since these phrases never appear on other dialogs.
+        val isScope = SCOPE_WORDS.any { t.contains(it) }
+        if (t.isNotEmpty() && t.length <= 22 && !isCancel && !isScope &&
             words.any { t == it || t.startsWith(it) || t.contains(it) }) {
             var c: AccessibilityNodeInfo? = node
             var up = 0
@@ -1106,6 +1121,16 @@ class BlockerService : AccessibilityService() {
             "cancel", "ləğv", "iptal", "imtina", "deny", "отмена", "rədd",
             "icazə vermə", "icazə verməyin", "vermə",
             "don't allow", "do not allow", "not allow", "запрет", "не разреш")
+        // Android 14+ shows a "scope" selector at the TOP of the cast dialog — a
+        // spinner ("Əhatə dairəsi") whose value/options ("Bütün ekranı paylaşın",
+        // "Bir tətbiq paylaşın") also contain "paylaş" and would otherwise match
+        // START_WORDS. It sits ABOVE the real confirm button, so matching it taps
+        // the dropdown open instead of starting the cast. These must be skipped; the
+        // bottom confirm button ("Ekranı paylaşın") contains none of them.
+        private val SCOPE_WORDS = listOf(
+            "bütün ekran", "bütöv ekran", "bir tətbiq", "tək tətbiq", "əhatə dairəsi",
+            "ekranın hamısı", "entire screen", "single app", "one app", "whole screen",
+            "share entire", "весь экран", "одно приложение")
         // "Allow"/confirm buttons on permission dialogs (wizard auto-grant). Kept
         // tight: "icazə" only in its full "icazə ver" form (bare "icazə" is too
         // broad), and no bare "ok"/"yes"/"bəli" that could hit an unrelated button.
