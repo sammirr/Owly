@@ -27,6 +27,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -47,6 +50,11 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocationOn
@@ -115,21 +123,25 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** App-wide background: dark teal-green with the owl centered behind the content. */
+/** App-wide background: deep teal-navy with a teal glow and the Owly owl as a
+ *  faint watermark near the bottom, behind the content. */
 @Composable
 fun OwlBackground(content: @Composable () -> Unit) {
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF14201C), Color(0xFF0A1210))))
+            .background(Brush.verticalGradient(listOf(Color(0xFF0B1A20), Color(0xFF070E16))))
     ) {
+        // Soft teal glow centered low.
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.radialGradient(listOf(Color(0x242DD4A0), Color(0x00000000)), radius = 950f)
+            )
+        )
+        // Owl watermark at the bottom.
         Image(
             painterResource(R.drawable.owl), null,
-            modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.95f).alpha(0.22f),
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(1.02f).alpha(0.07f),
             contentScale = ContentScale.FillWidth
-        )
-        Box(
-            Modifier.fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0x66070C0A), Color(0xAA070C0A), Color(0xE0060A08))))
         )
         content()
     }
@@ -252,9 +264,9 @@ fun MainShell(onLogout: () -> Unit) {
 
     val navSel = when {
         route == "settings" -> 3
-        route == "report" -> 2
-        route == "detail" && detailTab == "loc" -> 1
-        route == "detail" -> -1   // apps/calls/msg/live: highlight nothing
+        route == "detail" && detailTab == "apps" -> 1
+        route == "detail" && detailTab == "live" -> 2
+        route == "detail" -> -1   // loc/calls/msg/notif/report: highlight nothing
         else -> 0
     }
 
@@ -326,8 +338,8 @@ fun MainShell(onLogout: () -> Unit) {
         BottomBar(navSel) { idx ->
             when (idx) {
                 0 -> route = "home"
-                1 -> openDetail(current ?: children.firstOrNull(), "loc")
-                2 -> route = "report"
+                1 -> openDetail(current ?: children.firstOrNull(), "apps")
+                2 -> openDetail(current ?: children.firstOrNull(), "live")
                 3 -> route = "settings"
             }
         }
@@ -338,9 +350,9 @@ fun MainShell(onLogout: () -> Unit) {
 @Composable
 fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
     val items = listOf(
-        Triple("Owly", Icons.Rounded.Home, 0),
-        Triple(s("Xəritə", "Map"), Icons.Rounded.LocationOn, 1),
-        Triple(s("Hesabat", "Report"), Icons.Rounded.BarChart, 2),
+        Triple(s("Ana səhifə", "Home"), Icons.Rounded.Home, 0),
+        Triple(s("Tətbiqlər", "Apps"), Icons.Rounded.Apps, 1),
+        Triple(s("Canlı", "Live"), Icons.Rounded.Videocam, 2),
         Triple(s("Ayarlar", "Settings"), Icons.Rounded.Settings, 3),
     )
     Row(
@@ -449,8 +461,12 @@ fun ChildSelectorCard(
 
     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF102820)), shape = RoundedCornerShape(20.dp)) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(Color(0xFF1C3A44), Accent))), contentAlignment = Alignment.Center) {
-                Text(c.name.take(1).uppercase(), color = Color(0xFF06211D), fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            Box(
+                Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(Color.White)
+                    .border(2.5.dp, Accent, RoundedCornerShape(15.dp)).padding(4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(painterResource(R.drawable.owl), null, modifier = Modifier.fillMaxSize())
             }
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
@@ -516,8 +532,13 @@ fun ChildSelectorCard(
 @Composable
 fun ScreenTimeCard(stat: CStat, onOpenTab: (String) -> Unit) {
     val over = stat.totalMs - DAILY_LIMIT_MS
-    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1A22)), shape = RoundedCornerShape(22.dp)) {
-        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+    Box {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF123A33), Color(0xFF0D2A3A))))
+                .border(1.dp, Accent.copy(alpha = 0.3f), RoundedCornerShape(22.dp))
+                .padding(18.dp)
+        ) {
             Text(s("Bugünkü ekran vaxtı", "Today's screen time"), color = Txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -845,6 +866,7 @@ fun AppsPane(c: Api.Child) {
     var blocked by remember(c.id) { mutableStateOf<Set<String>>(emptySet()) }
     var limits by remember(c.id) { mutableStateOf<Map<String, Api.AppLimit>>(emptyMap()) }
     var loading by remember(c.id) { mutableStateOf(true) }
+    var query by remember(c.id) { mutableStateOf("") }
     LaunchedEffect(c.id) {
         // Apps, blocked and limits load in separate try/catch blocks, so a failure
         // fetching one (e.g. an old backend lacking /blocked) doesn't wipe the others.
@@ -890,11 +912,34 @@ fun AppsPane(c: Api.Child) {
         loading -> Text(s("Yüklənir...", "Loading..."), color = Mut, fontSize = 13.sp)
         apps.isEmpty() -> InfoCard(s("Hələ tətbiq siyahısı gəlməyib. Cihazda icazələr verilməlidir.", "No app list yet. Permissions must be granted on the device."))
         else -> {
-            val blockedApps = apps.filter { blocked.contains(it.pkg) }
+            // Search box — filters the whole app list by name as you type.
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(16.dp))
+                    .background(Card2).border(1.5.dp, if (query.isNotEmpty()) Accent else Line, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Search, null, tint = Mut, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(9.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) Text(s("Tətbiq axtar…", "Search apps…"), color = Mut, fontSize = 15.sp)
+                    BasicTextField(
+                        value = query, onValueChange = { query = it }, singleLine = true,
+                        textStyle = TextStyle(color = Txt, fontSize = 15.sp),
+                        cursorBrush = SolidColor(Accent),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (query.isNotEmpty()) Icon(Icons.Rounded.Close, null, tint = Mut,
+                    modifier = Modifier.size(18.dp).clickable { query = "" })
+            }
+
+            val shown = apps.filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
+            val blockedApps = shown.filter { blocked.contains(it.pkg) }
             // Apps with a time window (but not blocked) get their own group at the
             // top so it's clear at a glance which apps run on a schedule.
-            val scheduledApps = apps.filter { !blocked.contains(it.pkg) && limits[it.pkg]?.winOn == true }
-            val openApps = apps.filter { !blocked.contains(it.pkg) && limits[it.pkg]?.winOn != true }
+            val scheduledApps = shown.filter { !blocked.contains(it.pkg) && limits[it.pkg]?.winOn == true }
+            val openApps = shown.filter { !blocked.contains(it.pkg) && limits[it.pkg]?.winOn != true }
 
             if (blockedApps.isNotEmpty()) {
                 Row(Modifier.padding(start = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
