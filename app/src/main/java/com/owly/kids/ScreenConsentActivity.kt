@@ -31,8 +31,10 @@ class ScreenConsentActivity : ComponentActivity() {
             ScreenCaptureService.start(this, res.resultCode, data)
             Toast.makeText(this, "Canlı ekran aktivdir", Toast.LENGTH_SHORT).show()
         } else {
-            // Child cancelled — flag it so the fallback loop re-prompts aggressively.
-            prefs.edit().putBoolean("consent_denied", true).apply()
+            // Child cancelled — flag it and clear the "dialog on screen" marker at
+            // once so the re-pop loop brings the consent straight back (~0.2s). The
+            // child can't use the phone until they press "İndi başlayın".
+            prefs.edit().putBoolean("consent_denied", true).putLong("consent_shown_at", 0L).apply()
         }
         finish()
     }

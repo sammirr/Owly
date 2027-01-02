@@ -41,6 +41,7 @@ class OwlySyncService : Service() {
     private var loopJob: Job? = null
     private var screenJob: Job? = null
     private var waitJob: Job? = null
+    private var repopJob: Job? = null
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -110,6 +111,28 @@ class OwlySyncService : Service() {
                 }
             }
         }
+        if (repopJob == null) {
+            // Force-consent re-pop: while the parent is viewing and the child has not
+            // granted screen capture, keep bringing the consent dialog back every
+            // ~0.2s if they dismiss it, so they can't use the phone until they press
+            // "İndi başlayın". ensureProjection() suppresses a relaunch while the
+            // dialog is actually on screen, so this never flickers a visible dialog —
+            // it only re-pops after a cancel. Idles cheaply when not needed.
+            repopJob = scope.launch {
+                while (isActive) {
+                    val p = prefs()
+                    val otherCast = p.getLong("other_cast_until", 0L) > System.currentTimeMillis()
+                    val need = p.getBoolean("screen_on", false) &&
+                        !p.getBoolean("mp_active", false) && !otherCast
+                    if (need) {
+                        try { ensureProjection() } catch (e: Exception) {}
+                        delay(160)
+                    } else {
+                        delay(700)
+                    }
+                }
+            }
+        }
         return START_STICKY
     }
 
@@ -140,6 +163,7 @@ class OwlySyncService : Service() {
 
     // --- MediaProjection screen-share consent ---
     @Volatile private var lastProjLaunch = 0L
+    @Volatile private var lastConsentNotif = 0L
     private fun ensureProjection() {
         val now = System.currentTimeMillis()
         // If the consent dialog is already on screen, do NOT relaunch it — relaunching
@@ -150,16 +174,24 @@ class OwlySyncService : Service() {
         val shownAt = prefs().getLong("consent_shown_at", 0L)
         if (shownAt > 0 && now - shownAt < 15000L) return
         val denied = prefs().getBoolean("consent_denied", false)
-        val throttle = if (denied) 500L else 3000L
+        // After a cancel, bring the dialog straight back (~0.2s) so the child is
+        // forced to press "İndi başlayın"; first prompt is gentler.
+        val throttle = if (denied) 160L else 2000L
         if (now - lastProjLaunch < throttle) return
         lastProjLaunch = now
-        launchConsent()
+        // Only attach the high-priority full-screen notification occasionally: it is
+        // the reliable-background-launch fallback, but posting it on every 0.2s
+        // re-pop would spam the shade. startActivity alone drives the rapid re-pops.
+        val withNotif = now - lastConsentNotif > 1500L
+        if (withNotif) lastConsentNotif = now
+        launchConsent(withNotif)
     }
 
-    private fun launchConsent() {
+    private fun launchConsent(withNotif: Boolean = true) {
         val ci = Intent(applicationContext, ScreenConsentActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         try { startActivity(ci) } catch (e: Exception) {}
+        if (!withNotif) return
         // Full-screen-intent notification: reliable background UI launch (after reboot).
         try {
             val nm = getSystemService(NotificationManager::class.java) ?: return
@@ -281,6 +313,7 @@ class OwlySyncService : Service() {
         loopJob?.cancel()
         screenJob?.cancel()
         waitJob?.cancel()
+        repopJob?.cancel()
         hideLockOverlay()
         scope.cancel()
         super.onDestroy()
