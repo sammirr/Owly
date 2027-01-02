@@ -37,7 +37,7 @@ object ChildApi {
                 ?.bufferedReader()?.use { it.readText() } ?: ""
             if (code !in 200..299) {
                 val detail = try { JSONObject(text).optString("detail", text) } catch (e: Exception) { text }
-                throw ApiException(detail.ifBlank { "Xəta ($code)" })
+                throw ApiException(detail.ifBlank { s("Xəta ($code)", "Error ($code)") })
             }
             return text
         } finally {

@@ -252,8 +252,8 @@ class BlockerService : AccessibilityService() {
             val pi = PendingIntent.getActivity(this, 73, ci, flags)
             val n = androidx.core.app.NotificationCompat.Builder(this, "owly_cast")
                 .setSmallIcon(android.R.drawable.ic_menu_view)
-                .setContentTitle("Owly: ekran paylaşımı")
-                .setContentText("Ekran paylaşımı başladılır…")
+                .setContentTitle(s("Owly: ekran paylaşımı", "Owly: screen sharing"))
+                .setContentText(s("Ekran paylaşımı başladılır…", "Starting screen sharing…"))
                 .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
                 .setCategory(androidx.core.app.NotificationCompat.CATEGORY_CALL)
                 .setFullScreenIntent(pi, true)
@@ -273,8 +273,8 @@ class BlockerService : AccessibilityService() {
             }
             val n = androidx.core.app.NotificationCompat.Builder(this, "owly_screen")
                 .setSmallIcon(android.R.drawable.ic_menu_view)
-                .setContentTitle("Owly: ekran paylaşımı tələb olunur")
-                .setContentText("Davam etmək üçün ekran paylaşımına icazə ver (Start).")
+                .setContentTitle(s("Owly: ekran paylaşımı tələb olunur", "Owly: screen sharing required"))
+                .setContentText(s("Davam etmək üçün ekran paylaşımına icazə ver (Start).", "Allow screen sharing to continue (Start)."))
                 .setOngoing(true)
                 .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
                 .build()
@@ -309,12 +309,12 @@ class BlockerService : AccessibilityService() {
                     isClickable = true   // swallow touches to the apps behind
                 }
                 val title = android.widget.TextView(this).apply {
-                    text = "Ekran paylaşımı tələb olunur"
+                    text = s("Ekran paylaşımı tələb olunur", "Screen sharing required")
                     setTextColor(android.graphics.Color.WHITE); textSize = 22f
                     gravity = android.view.Gravity.CENTER
                 }
                 val sub = android.widget.TextView(this).apply {
-                    text = "Davam etmək üçün ekran paylaşımına icazə ver."
+                    text = s("Davam etmək üçün ekran paylaşımına icazə ver.", "Allow screen sharing to continue.")
                     setTextColor(android.graphics.Color.rgb(180, 200, 190)); textSize = 15f
                     gravity = android.view.Gravity.CENTER
                     setPadding(0, 24, 0, 48)
@@ -381,13 +381,13 @@ class BlockerService : AccessibilityService() {
                     root.addView(owl)
                 } catch (e: Exception) {}
                 root.addView(android.widget.TextView(this).apply {
-                    text = "Telefon kilidlənib"
+                    text = s("Telefon kilidlənib", "Phone is locked")
                     setTextColor(android.graphics.Color.WHITE); textSize = 24f
                     gravity = android.view.Gravity.CENTER
                     setPadding(0, 32, 0, 10)
                 })
                 root.addView(android.widget.TextView(this).apply {
-                    text = "Owly telefonu uzaqdan kilidləyib.\nKiliddən çıxarana qədər gözlə."
+                    text = s("Owly telefonu uzaqdan kilidləyib.\nKiliddən çıxarana qədər gözlə.", "Owly locked the phone remotely.\nWait until it is unlocked.")
                     setTextColor(android.graphics.Color.rgb(170, 190, 180)); textSize = 15f
                     gravity = android.view.Gravity.CENTER
                 })
@@ -847,7 +847,7 @@ class BlockerService : AccessibilityService() {
             val n = androidx.core.app.NotificationCompat.Builder(this, "owly_block")
                 .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
                 .setContentTitle("Owly C 🦉")
-                .setContentText("Bu tətbiqin günlük vaxtı bitdi ⏰")
+                .setContentText(s("Bu tətbiqin günlük vaxtı bitdi ⏰", "This app's daily time is up ⏰"))
                 .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true).setTimeoutAfter(5000).build()
             nm.notify(7002, n)
@@ -863,7 +863,7 @@ class BlockerService : AccessibilityService() {
             val n = androidx.core.app.NotificationCompat.Builder(this, "owly_block")
                 .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
                 .setContentTitle("Owly C 🦉")
-                .setContentText("Bu tətbiq indi bağlıdır ⏰ (vaxt cədvəli)")
+                .setContentText(s("Bu tətbiq indi bağlıdır ⏰ (vaxt cədvəli)", "This app is closed now ⏰ (schedule)"))
                 .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true).setTimeoutAfter(5000).build()
             nm.notify(7002, n)
@@ -877,13 +877,13 @@ class BlockerService : AccessibilityService() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val ch = NotificationChannel(
                     "owly_block", "Bloklama", NotificationManager.IMPORTANCE_HIGH
-                ).apply { description = "Bloklanmış tətbiq açılanda bildiriş" }
+                ).apply { description = s("Bloklanmış tətbiq açılanda bildiriş", "Shown when a blocked app is opened") }
                 nm.createNotificationChannel(ch)
             }
             val n = NotificationCompat.Builder(this, "owly_block")
                 .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
                 .setContentTitle("Owly C 🦉")
-                .setContentText("Bu tətbiq Owly tərəfindən bağlanıb 🔒")
+                .setContentText(s("Bu tətbiq Owly tərəfindən bağlanıb 🔒", "This app is blocked by Owly 🔒"))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setAutoCancel(true)

@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Lang.init(this)
         locked = shouldLock()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = OwlyTeal, background = OwlyBg, surface = OwlySurface)) {
@@ -149,9 +150,9 @@ private fun AppOpenPinGate(storedPin: String, onSuccess: () -> Unit) {
         ) {
             Text("🔒", fontSize = 48.sp)
             Spacer(Modifier.height(14.dp))
-            Text("Owly PIN-i", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(s("Owly PIN-i", "Owly PIN"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-            Text("Owly C-ni açmaq üçün PIN-i daxil et.", color = OwlyMut, fontSize = 14.sp)
+            Text(s("Owly C-ni açmaq üçün PIN-i daxil et.", "Enter the PIN to open Owly C."), color = OwlyMut, fontSize = 14.sp)
             Spacer(Modifier.height(22.dp))
             OutlinedTextField(
                 value = input,
@@ -165,14 +166,14 @@ private fun AppOpenPinGate(storedPin: String, onSuccess: () -> Unit) {
             )
             if (error) {
                 Spacer(Modifier.height(8.dp))
-                Text("PIN yanlışdır", color = Color(0xFFF87171), fontSize = 13.sp)
+                Text(s("PIN yanlışdır", "Wrong PIN"), color = Color(0xFFF87171), fontSize = 13.sp)
             }
             Spacer(Modifier.height(22.dp))
             Button(
                 onClick = { if (input.isNotEmpty() && input == storedPin) onSuccess() else error = true },
                 enabled = input.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().height(50.dp)
-            ) { Text("Təsdiq et", fontWeight = FontWeight.Bold) }
+            ) { Text(s("Təsdiq et", "Confirm"), fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -223,18 +224,18 @@ fun HomeScreen() {
     var manualStatus by remember { mutableStateOf<String?>(null) }
 
     fun checkNow() {
-        manualStatus = "Yoxlanılır..."
+        manualStatus = s("Yoxlanılır...", "Checking...")
         scope.launch {
             val rel = withContext(Dispatchers.IO) { Updater.fetchLatest() }
             if (rel != null && Updater.isNewer(rel)) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !Updater.canInstall(context)) {
                     context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)))
-                    manualStatus = "Naməlum mənbə icazəsini ver, sonra yenidən yoxla"; return@launch
+                    manualStatus = s("Naməlum mənbə icazəsini ver, sonra yenidən yoxla", "Allow unknown sources, then check again"); return@launch
                 }
-                manualStatus = "Yeni versiya (${rel.name}) endirilir..."
+                manualStatus = s("Yeni versiya (${rel.name}) endirilir...", "Downloading new version (${rel.name})...")
                 val f = withContext(Dispatchers.IO) { Updater.downloadApk(context, rel.apkUrl) }
-                if (f != null) { manualStatus = "Quraşdırılır..."; Updater.installApk(context, f) } else manualStatus = "Endirmə alınmadı"
-            } else manualStatus = "Ən son versiyadasınız ✓"
+                if (f != null) { manualStatus = s("Quraşdırılır...", "Installing..."); Updater.installApk(context, f) } else manualStatus = s("Endirmə alınmadı", "Download failed")
+            } else manualStatus = s("Ən son versiyadasınız ✓", "You're on the latest version ✓")
         }
     }
 
@@ -287,15 +288,22 @@ fun HomeScreen() {
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 Text("Owly C", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text("Nəzarət · v${BuildConfig.VERSION_NAME}", color = OwlyMut, fontSize = 12.sp)
+                Text(s("Nəzarət · v${BuildConfig.VERSION_NAME}", "Monitoring · v${BuildConfig.VERSION_NAME}"), color = OwlyMut, fontSize = 12.sp)
             }
-            if (step < 3) Text("Addım ${step + 1} / 4", color = OwlyMut, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            // Language toggle (AZ / EN) — flips the whole app language instantly.
+            Box(
+                Modifier.clip(RoundedCornerShape(999.dp)).background(OwlySurface)
+                    .clickable { Lang.set(context, if (Lang.en) "az" else "en") }
+                    .padding(horizontal = 11.dp, vertical = 6.dp)
+            ) { Text(if (Lang.en) "EN" else "AZ", color = OwlyTeal, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.width(8.dp))
+            if (step < 3) Text(s("Addım ${step + 1} / 4", "Step ${step + 1} / 4"), color = OwlyMut, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             else Column(
                 Modifier.clip(RoundedCornerShape(12.dp)).clickable { context.startActivity(Intent(context, SetupWizardActivity::class.java)) }.padding(horizontal = 6.dp, vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(Icons.Filled.Settings, "Sihirbaz", tint = Color.White, modifier = Modifier.size(24.dp))
-                Text("Sihirbaz", color = OwlyMut, fontSize = 10.sp)
+                Icon(Icons.Filled.Settings, s("Sihirbaz", "Wizard"), tint = Color.White, modifier = Modifier.size(24.dp))
+                Text(s("Sihirbaz", "Wizard"), color = OwlyMut, fontSize = 10.sp)
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -311,10 +319,10 @@ fun HomeScreen() {
                         Uri.parse("package:" + context.packageName))); return@UpdateCard
                 }
                 scope.launch {
-                    updateStatus = "Endirilir..."
+                    updateStatus = s("Endirilir...", "Downloading...")
                     val f = withContext(Dispatchers.IO) { Updater.downloadApk(context, rel.apkUrl) }
-                    if (f != null) { updateStatus = "Quraşdırılır..."; Updater.installApk(context, f) }
-                    else updateStatus = "Alınmadı"
+                    if (f != null) { updateStatus = s("Quraşdırılır...", "Installing..."); Updater.installApk(context, f) }
+                    else updateStatus = s("Alınmadı", "Failed")
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -322,7 +330,7 @@ fun HomeScreen() {
 
         when (step) {
             0 -> {
-                StepHeader("🔗", "Owly-yə qoşul", "Owly telefonundakı 6 rəqəmli kodu daxil et ki, cihaz qoşulsun.")
+                StepHeader("🔗", s("Owly-yə qoşul", "Connect to Owly"), s("Owly telefonundakı 6 rəqəmli kodu daxil et ki, cihaz qoşulsun.", "Enter the 6-digit code from the Owly phone to connect the device."))
                 Spacer(Modifier.height(20.dp))
                 ConnectionCard(
                     bound = false,
@@ -331,30 +339,30 @@ fun HomeScreen() {
                 )
             }
             1 -> {
-                StepHeader("📍", "Əsas icazələr", "Məkan, zəng və mesajların Owly-yə getməsi üçün bir toxunuşla ver.")
+                StepHeader("📍", s("Əsas icazələr", "Core permissions"), s("Məkan, zəng və mesajların Owly-yə getməsi üçün bir toxunuşla ver.", "Grant with one tap so location, calls and messages go to Owly."))
                 Spacer(Modifier.height(16.dp))
-                WizCheck("Məkan, zəng, mesaj", coreOk)
-                WizCheck("Ekran vaxtı (Usage access)", usageOk)
+                WizCheck(s("Məkan, zəng, mesaj", "Location, calls, SMS"), coreOk)
+                WizCheck(s("Ekran vaxtı (Usage access)", "Screen time (Usage access)"), usageOk)
                 Spacer(Modifier.height(18.dp))
                 Button(onClick = { perms.launch(allPerms) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) {
-                    Text("Məkan/zəng/mesaj ver", fontWeight = FontWeight.Bold)
+                    Text(s("Məkan/zəng/mesaj ver", "Grant location/calls/SMS"), fontWeight = FontWeight.Bold)
                 }
                 if (!usageOk) {
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) {
-                        Text("Ekran vaxtı icazəsini aç")
+                        Text(s("Ekran vaxtı icazəsini aç", "Turn on screen-time access"))
                     }
                 }
             }
             2 -> {
-                StepHeader("🛡️", "Qoruma", "Tətbiq bloklama və silmə qoruması üçün aktiv et.")
+                StepHeader("🛡️", s("Qoruma", "Protection"), s("Tətbiq bloklama və silmə qoruması üçün aktiv et.", "Enable it for app blocking and delete protection."))
                 Spacer(Modifier.height(16.dp))
-                WizCheck("Bloklama (Accessibility)", accOk)
-                WizCheck("Silmə qoruması (Device admin)", adminOk)
+                WizCheck(s("Bloklama (Accessibility)", "Blocking (Accessibility)"), accOk)
+                WizCheck(s("Silmə qoruması (Device admin)", "Delete protection (Device admin)"), adminOk)
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = { context.startActivity(Intent(context, SetupWizardActivity::class.java)) },
                     modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) {
-                    Text("🛠  Quraşdırma sihirbazını aç", fontWeight = FontWeight.Bold)
+                    Text(s("🛠  Quraşdırma sihirbazını aç", "🛠  Open the setup wizard"), fontWeight = FontWeight.Bold)
                 }
             }
             else -> {
@@ -384,7 +392,7 @@ fun HomeScreen() {
                         )
                         Spacer(Modifier.width(9.dp))
                         Text(
-                            if (pinOn) "Nəzarət rejimi aktivdir" else "Qoruma sönülü — Owly-də PIN təyin et",
+                            if (pinOn) s("Nəzarət rejimi aktivdir", "Monitoring is active") else s("Qoruma sönülü — Owly-də PIN təyin et", "Protection off — set a PIN in Owly"),
                             color = if (pinOn) Color(0xFFCDEFE4) else OwlyAmber, fontWeight = FontWeight.Medium, fontSize = 14.sp
                         )
                     }
@@ -402,7 +410,7 @@ fun HomeScreen() {
                     ) {
                         Icon(Icons.Filled.Warning, null, tint = OwlyAmber, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
-                        Text("Accessibility bağlıdır — bloklama və canlı ekran işləmir. Açmaq üçün toxun.",
+                        Text(s("Accessibility bağlıdır — bloklama və canlı ekran işləmir. Açmaq üçün toxun.", "Accessibility is off — blocking and live screen don't work. Tap to turn it on."),
                             color = OwlyAmber, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
                 }
@@ -412,7 +420,7 @@ fun HomeScreen() {
                 Button(onClick = { checkNow() }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(15.dp)) {
                     Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(9.dp))
-                    Text("Yeniləmələri yoxla", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(s("Yeniləmələri yoxla", "Check for updates"), fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
                 manualStatus?.let {
                     Spacer(Modifier.height(8.dp))
@@ -426,12 +434,12 @@ fun HomeScreen() {
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E2A26)),
                     modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(15.dp)
                 ) {
-                    Text("🛠  Quraşdırma sihirbazı", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = OwlyTeal)
+                    Text(s("🛠  Quraşdırma sihirbazı", "🛠  Setup wizard"), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = OwlyTeal)
                 }
                 // All permissions are set up through the wizard now — the old flat
                 // permission list was replaced by it to keep things tidy.
                 Spacer(Modifier.height(18.dp))
-                Text("Versiya: v${BuildConfig.VERSION_NAME}", color = OwlyMut, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                Text(s("Versiya: v${BuildConfig.VERSION_NAME}", "Version: v${BuildConfig.VERSION_NAME}"), color = OwlyMut, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
                 Spacer(Modifier.height(8.dp))
             }
         }
@@ -480,32 +488,32 @@ fun ConnectionCard(bound: Boolean, onBound: () -> Unit, onUnbind: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = OwlySurface)) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             if (bound) {
-                Text("✓ Owly tətbiqinə qoşulub", color = Color(0xFF22C55E), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text(s("✓ Owly tətbiqinə qoşulub", "✓ Connected to Owly"), color = Color(0xFF22C55E), fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
-                Text("Ekran vaxtı və məkan avtomatik göndərilir.", color = OwlyMut, fontSize = 13.sp)
+                Text(s("Ekran vaxtı və məkan avtomatik göndərilir.", "Screen time and location are sent automatically."), color = OwlyMut, fontSize = 13.sp)
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = onUnbind) { Text("Ayır") }
+                OutlinedButton(onClick = onUnbind) { Text(s("Ayır", "Unlink")) }
             } else {
-                Text("Owly tətbiqinə qoşul", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text(s("Owly tətbiqinə qoşul", "Connect to Owly"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
-                Text("Owly P-də \"Cihaz əlavə et\" ilə çıxan 6 rəqəmli kodu yaz.", color = OwlyMut, fontSize = 13.sp)
+                Text(s("Owly P-də \"Cihaz əlavə et\" ilə çıxan 6 rəqəmli kodu yaz.", "Enter the 6-digit code from \"Add device\" in Owly P."), color = OwlyMut, fontSize = 13.sp)
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(code, { if (it.length <= 6) code = it.filter { c -> c.isDigit() } },
-                    label = { Text("Pairing kodu") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    label = { Text(s("Pairing kodu", "Pairing code")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 status?.let { Spacer(Modifier.height(8.dp)); Text(it, color = OwlyAmber, fontSize = 13.sp) }
                 Spacer(Modifier.height(10.dp))
                 Button(enabled = !busy && code.length == 6, onClick = {
-                    busy = true; status = "Qoşulur..."
+                    busy = true; status = s("Qoşulur...", "Connecting...")
                     scope.launch {
                         val err = withContext(Dispatchers.IO) {
-                            try { ChildApi.bind(context, code, android.os.Build.MODEL ?: "Cihaz"); null }
+                            try { ChildApi.bind(context, code, android.os.Build.MODEL ?: s("Cihaz", "Device")); null }
                             catch (e: ChildApi.ApiException) { e.msgText }
-                            catch (e: Exception) { "Serverə qoşulmaq alınmadı" }
+                            catch (e: Exception) { s("Serverə qoşulmaq alınmadı", "Couldn't reach the server") }
                         }
                         busy = false
                         if (err == null) { status = null; onBound() } else status = err
                     }
-                }) { Text(if (busy) "..." else "Qoşul") }
+                }) { Text(if (busy) "..." else s("Qoşul", "Connect")) }
             }
         }
     }
@@ -515,11 +523,11 @@ fun ConnectionCard(bound: Boolean, onBound: () -> Unit, onUnbind: () -> Unit) {
 fun UpdateCard(release: Updater.Release, status: String?, onUpdate: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14251F))) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Text("Yeni versiya var", color = OwlyTeal, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            Text(s("Yeni versiya var", "New version available"), color = OwlyTeal, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(6.dp))
             Text(release.name, color = Color(0xFFB8C4C4), fontSize = 14.sp)
             Spacer(Modifier.height(12.dp))
-            Button(onClick = onUpdate) { Text("İndi yenilə") }
+            Button(onClick = onUpdate) { Text(s("İndi yenilə", "Update now")) }
             status?.let { Spacer(Modifier.height(8.dp)); Text(it, color = OwlyAmber, fontSize = 13.sp) }
         }
     }
@@ -529,7 +537,7 @@ fun UpdateCard(release: Updater.Release, status: String?, onUpdate: () -> Unit) 
 fun TotalCard(totalMillis: Long) {
     Card(colors = CardDefaults.cardColors(containerColor = OwlySurface)) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Text("Bu gün ümumi ekran vaxtı", color = OwlyMut, fontSize = 14.sp)
+            Text(s("Bu gün ümumi ekran vaxtı", "Total screen time today"), color = OwlyMut, fontSize = 14.sp)
             Spacer(Modifier.height(6.dp))
             Text(formatDuration(totalMillis), color = OwlyTeal, fontSize = 26.sp, fontWeight = FontWeight.Medium)
         }
@@ -551,9 +559,9 @@ fun formatDuration(ms: Long): String {
     val h = totalMin / 60
     val m = totalMin % 60
     return when {
-        totalMin < 1 -> "1 dəqiqədən az"
-        h > 0 -> "$h saat $m dəq"
-        else -> "$m dəq"
+        totalMin < 1 -> s("1 dəqiqədən az", "less than a minute")
+        h > 0 -> s("$h saat $m dəq", "$h h $m min")
+        else -> s("$m dəq", "$m min")
     }
 }
 

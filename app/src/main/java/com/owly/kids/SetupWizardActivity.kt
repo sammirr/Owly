@@ -114,7 +114,7 @@ fun SetupWizardScreen(onClose: () -> Unit) {
             ctx.startActivity(
                 Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                     .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, OwlyAdminReceiver.component(ctx))
-                    .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Owly-nin uşaq telefonundan silinməsinin qarşısını alır.")
+                    .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, s("Owly-nin uşaq telefonundan silinməsinin qarşısını alır.", "Prevents Owly from being removed from the child's phone."))
             )
         } catch (e: Exception) { OemGuide.openAppDetails(ctx) }
     }
@@ -140,54 +140,54 @@ fun SetupWizardScreen(onClose: () -> Unit) {
     fun permGranted(p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
     val coreMissing = tick.let {
         buildList {
-            if (!permGranted(Manifest.permission.ACCESS_FINE_LOCATION)) add("Məkan")
-            if (!permGranted(Manifest.permission.READ_CALL_LOG)) add("Zəng qeydləri")
-            if (!permGranted(Manifest.permission.READ_SMS)) add("Mesajlar")
+            if (!permGranted(Manifest.permission.ACCESS_FINE_LOCATION)) add(s("Məkan", "Location"))
+            if (!permGranted(Manifest.permission.READ_CALL_LOG)) add(s("Zəng qeydləri", "Call log"))
+            if (!permGranted(Manifest.permission.READ_SMS)) add(s("Mesajlar", "Messages"))
         }
     }
     val coreSteps = buildList {
-        add("Açılan pəncərədə hamısına «İcazə ver» bas.")
-        if (coreMissing.isNotEmpty()) add("Hələ çatışmayan: " + coreMissing.joinToString(", ") + ".")
+        add(s("Açılan pəncərədə hamısına «İcazə ver» bas.", "Tap «Allow» on every prompt that appears."))
+        if (coreMissing.isNotEmpty()) add(s("Hələ çatışmayan: ", "Still missing: ") + coreMissing.joinToString(", ") + ".")
         // Samsung marks SMS/Call-log "restricted" for sideloaded apps, so the grant
         // silently fails until restricted settings are allowed — tell the user how.
         if (oem == OemGuide.Oem.SAMSUNG) add(
-            "Samsung: «Mesajlar»/«Zəng qeydləri» boz qalırsa — Ayarlar → Proqramlar → Owly → ⋮ → «Allow restricted settings» → təsdiqlə, sonra «İcazə ver» bas."
+            s("Samsung: «Mesajlar»/«Zəng qeydləri» boz qalırsa — Ayarlar → Proqramlar → Owly → ⋮ → «Allow restricted settings» → təsdiqlə, sonra «İcazə ver» bas.", "Samsung: if «Messages»/«Call log» stay greyed out — Settings → Apps → Owly → ⋮ → «Allow restricted settings» → confirm, then tap «Allow».")
         )
     }
 
     val accSteps = when (oem) {
         OemGuide.Oem.SAMSUNG -> listOf(
-            "Ayarlar → Əlçatımlılıq → Quraşdırılmış proqramlar → Owly — açmağa çalış; «Məhdudlaşdırılmış parametr» çıxsın, OK bas.",
-            "Ayarlar → Proqramlar → Owly → yuxarı sağda ⋮ (One UI 6-da səhifənin altında) → «Allow restricted settings» → PIN/barmaq izi ilə təsdiqlə.",
-            "Geri → Əlçatımlılıq → Owly → aç → «İcazə ver».",
-            "Hələ qoymursa: Ayarlar → Təhlükəsizlik və məxfilik → Auto Blocker → söndür, sonra təkrar et."
+            s("Ayarlar → Əlçatımlılıq → Quraşdırılmış proqramlar → Owly — açmağa çalış; «Məhdudlaşdırılmış parametr» çıxsın, OK bas.", "Settings → Accessibility → Installed apps → Owly — try to turn it on; if «Restricted setting» appears, tap OK."),
+            s("Ayarlar → Proqramlar → Owly → yuxarı sağda ⋮ (One UI 6-da səhifənin altında) → «Allow restricted settings» → PIN/barmaq izi ilə təsdiqlə.", "Settings → Apps → Owly → ⋮ top-right (bottom of page on One UI 6) → «Allow restricted settings» → confirm with PIN/fingerprint."),
+            s("Geri → Əlçatımlılıq → Owly → aç → «İcazə ver».", "Back → Accessibility → Owly → turn on → «Allow»."),
+            s("Hələ qoymursa: Ayarlar → Təhlükəsizlik və məxfilik → Auto Blocker → söndür, sonra təkrar et.", "If it still won't allow: Settings → Security & privacy → Auto Blocker → turn off, then retry.")
         )
         OemGuide.Oem.XIAOMI -> listOf(
-            "Ayarlar → Əlavə ayarlar → Əlçatımlılıq → Owly → aç.",
-            "«Məhdudlaşdırılmış parametr» çıxsa: Ayarlar → Proqramlar → Owly → ⋮ (və ya aşağı) → «Allow restricted settings» → təsdiqlə, sonra yenidən aç."
+            s("Ayarlar → Əlavə ayarlar → Əlçatımlılıq → Owly → aç.", "Settings → Additional settings → Accessibility → Owly → turn on."),
+            s("«Məhdudlaşdırılmış parametr» çıxsa: Ayarlar → Proqramlar → Owly → ⋮ (və ya aşağı) → «Allow restricted settings» → təsdiqlə, sonra yenidən aç.", "If «Restricted setting» appears: Settings → Apps → Owly → ⋮ (or bottom) → «Allow restricted settings» → confirm, then turn it on again.")
         )
         OemGuide.Oem.OPPO, OemGuide.Oem.REALME, OemGuide.Oem.ONEPLUS -> listOf(
-            "Ayarlar → Əlavə ayarlar → Əlçatımlılıq → Yüklənmiş proqramlar → Owly → aç.",
-            "Məhdudlaşdırılsa: Ayarlar → Proqramlar → Owly → «Allow restricted settings» → təsdiqlə, sonra yenidən aç."
+            s("Ayarlar → Əlavə ayarlar → Əlçatımlılıq → Yüklənmiş proqramlar → Owly → aç.", "Settings → Additional settings → Accessibility → Installed apps → Owly → turn on."),
+            s("Məhdudlaşdırılsa: Ayarlar → Proqramlar → Owly → «Allow restricted settings» → təsdiqlə, sonra yenidən aç.", "If restricted: Settings → Apps → Owly → «Allow restricted settings» → confirm, then turn it on again.")
         )
         OemGuide.Oem.VIVO -> listOf(
-            "Ayarlar → Digər ayarlar → Əlçatımlılıq → Owly → aç.",
-            "Məhdudlaşdırılsa: App info səhifəsindən «Allow restricted settings» → təsdiqlə."
+            s("Ayarlar → Digər ayarlar → Əlçatımlılıq → Owly → aç.", "Settings → Other settings → Accessibility → Owly → turn on."),
+            s("Məhdudlaşdırılsa: App info səhifəsindən «Allow restricted settings» → təsdiqlə.", "If restricted: from the App info page → «Allow restricted settings» → confirm.")
         )
         OemGuide.Oem.HUAWEI, OemGuide.Oem.HONOR -> listOf(
-            "Ayarlar → Əlçatımlılıq → Owly → aç.",
-            "Məhdudlaşdırılsa: App info səhifəsindən «Allow restricted settings» → təsdiqlə."
+            s("Ayarlar → Əlçatımlılıq → Owly → aç.", "Settings → Accessibility → Owly → turn on."),
+            s("Məhdudlaşdırılsa: App info səhifəsindən «Allow restricted settings» → təsdiqlə.", "If restricted: from the App info page → «Allow restricted settings» → confirm.")
         )
         else -> listOf(
-            "Ayarlar → Əlçatımlılıq → Owly → aç.",
-            "«Məhdudlaşdırılmış parametr» çıxsa: Ayarlar → Proqramlar → Owly → ⋮ → «Allow restricted settings» → təsdiqlə, sonra yenidən aç."
+            s("Ayarlar → Əlçatımlılıq → Owly → aç.", "Settings → Accessibility → Owly → turn on."),
+            s("«Məhdudlaşdırılmış parametr» çıxsa: Ayarlar → Proqramlar → Owly → ⋮ → «Allow restricted settings» → təsdiqlə, sonra yenidən aç.", "If «Restricted setting» appears: Settings → Apps → Owly → ⋮ → «Allow restricted settings» → confirm, then turn it on again.")
         )
     }
 
     val overlaySteps = if (oem == OemGuide.Oem.XIAOMI) listOf(
-        "Açılan siyahıda Owly üçün «Üstdə göstər» icazəsini aç.",
-        "XİAOMİ ƏLAVƏ (vacib): Ayarlar → Proqramlar → Owly → Digər icazələr → «Arxa fonda işləyərkən pop-up göstər» aç — bu olmadan kilid/limit bəzən işləmir."
-    ) else listOf("Açılan siyahıda Owly üçün «Üstdə göstər» / «Üstdə görün» icazəsini aç.")
+        s("Açılan siyahıda Owly üçün «Üstdə göstər» icazəsini aç.", "In the list, turn on «Display over other apps» for Owly."),
+        s("XİAOMİ ƏLAVƏ (vacib): Ayarlar → Proqramlar → Owly → Digər icazələr → «Arxa fonda işləyərkən pop-up göstər» aç — bu olmadan kilid/limit bəzən işləmir.", "XIAOMI EXTRA (important): Settings → Apps → Owly → Other permissions → turn on «Show pop-up while running in background» — without it lock/limit sometimes don't work.")
+    ) else listOf(s("Açılan siyahıda Owly üçün «Üstdə göstər» / «Üstdə görün» icazəsini aç.", "In the list, turn on «Display over other apps» / «Appear on top» for Owly."))
 
     // Open the settings screen AND float the step-by-step guide over it (except for
     // the two that use a system dialog rather than a Settings list).
@@ -216,35 +216,35 @@ fun SetupWizardScreen(onClose: () -> Unit) {
     }
 
     val steps = buildList {
-        add(WizStep("core", "Əsas icazələr", "Məkan, zəng, mesaj" + if (Build.VERSION.SDK_INT >= 33) ", bildiriş" else "",
-            coreOk, coreSteps, emptyList(), "İcazə ver") { requestCore() })
+        add(WizStep("core", s("Əsas icazələr", "Core permissions"), s("Məkan, zəng, mesaj", "Location, calls, SMS") + if (Build.VERSION.SDK_INT >= 33) s(", bildiriş", ", notifications") else "",
+            coreOk, coreSteps, emptyList(), s("İcazə ver", "Allow")) { requestCore() })
         // Overlay (display-over-apps) goes EARLY: it is a simple single switch, and once
         // it is on the floating guide works for every later step (incl. accessibility),
         // and auto-grant works for notification/battery after accessibility is on.
         // Skipped on Android Go, where the permission can't be granted.
-        if (!isGo) add(WizStep("overlay", "Üstdə göstərmə", "Kilid ekranı, xəbərdarlıqlar və sihirbaz bələdçisi üçün",
+        if (!isGo) add(WizStep("overlay", s("Üstdə göstərmə", "Display over apps"), s("Kilid ekranı, xəbərdarlıqlar və sihirbaz bələdçisi üçün", "For the lock screen, alerts and the wizard guide"),
             OemGuide.canOverlay(ctx), overlaySteps,
-            listOf("Üstdə göstər", "Owly-ni tap", "Açarı aç"), "Aç") { go("overlay", listOf("Üstdə göstər", "Owly-ni tap", "Açarı aç")) { OemGuide.openOverlay(ctx) } })
-        add(WizStep("usage", "Ekran vaxtı (Usage access)", "Tətbiq istifadə vaxtını görmək üçün",
-            UsageRepository.hasUsageAccess(ctx), listOf("Siyahıda Owly-ni tap → «İcazə ver» aç."),
-            listOf("Usage access siyahısı", "Owly-ni tap", "İcazəni aç"), "Aç") { go("usage", listOf("Usage access siyahısı", "Owly-ni tap", "İcazəni aç")) { OemGuide.openUsage(ctx) } })
-        add(WizStep("acc", "Bloklama (Accessibility)", "Tətbiq bloklama, limit və qoruma üçün — ƏN VACİB",
+            listOf(s("Üstdə göstər", "Display over apps"), s("Owly-ni tap", "Find Owly"), s("Açarı aç", "Turn on the switch")), s("Aç", "Open")) { go("overlay", listOf(s("Üstdə göstər", "Display over apps"), s("Owly-ni tap", "Find Owly"), s("Açarı aç", "Turn on the switch"))) { OemGuide.openOverlay(ctx) } })
+        add(WizStep("usage", s("Ekran vaxtı (Usage access)", "Screen time (Usage access)"), s("Tətbiq istifadə vaxtını görmək üçün", "To see app usage time"),
+            UsageRepository.hasUsageAccess(ctx), listOf(s("Siyahıda Owly-ni tap → «İcazə ver» aç.", "Find Owly in the list → turn on «Allow».")),
+            listOf(s("Usage access siyahısı", "Usage access list"), s("Owly-ni tap", "Find Owly"), s("İcazəni aç", "Turn on the permission")), s("Aç", "Open")) { go("usage", listOf(s("Usage access siyahısı", "Usage access list"), s("Owly-ni tap", "Find Owly"), s("İcazəni aç", "Turn on the permission"))) { OemGuide.openUsage(ctx) } })
+        add(WizStep("acc", s("Bloklama (Accessibility)", "Blocking (Accessibility)"), s("Tətbiq bloklama, limit və qoruma üçün — ƏN VACİB", "For app blocking, limits and protection — MOST IMPORTANT"),
             isAccessibilityOn(ctx), accSteps,
-            listOf("Accessibility", "Owly-ni tap", "Açarı aç"), "Aç") { go("acc", listOf("Accessibility", "Owly-ni tap", "Açarı aç")) { OemGuide.openAccessibility(ctx) } })
-        add(WizStep("notif", "Bildiriş icazəsi", "Kim yazır (WhatsApp, Instagram və s.) görmək üçün",
-            OemGuide.notifAccessOn(ctx), listOf("Siyahıda Owly-ni aç → «İcazə ver» təsdiqlə."),
-            listOf("Bildiriş icazəsi", "Owly-ni tap", "Aç + təsdiqlə"), "Aç") { go("notif", listOf("Bildiriş icazəsi", "Owly-ni tap", "Aç + təsdiqlə")) { OemGuide.openNotifAccess(ctx) } })
-        add(WizStep("battery", "Batareya məhdudiyyətsiz", "Arxa planda dayanmadan işləməsi üçün",
-            OemGuide.batteryUnrestricted(ctx), listOf("Owly üçün «Məhdudiyyət yoxdur» / «Optimallaşdırma» söndür seç."),
-            listOf("Batareya", "Owly", "Məhdudiyyət yoxdur"), "Aç") { go("battery", listOf("Batareya", "Owly", "Məhdudiyyət yoxdur")) { OemGuide.openBattery(ctx) } })
-        if (OemGuide.hasAutostart()) add(WizStep("autostart", "Avto-başlanğıc (Autostart)", "Telefon yenidən açılanda özü işə düşsün",
-            null, listOf("Açılan siyahıda Owly-ni aktiv et.", "Açılmasa: Ayarlar → Proqramlar → Owly içindən tap."),
-            listOf("Autostart siyahısı", "Owly-ni tap", "Aktiv et"), "Aç") { go("autostart", listOf("Autostart siyahısı", "Owly-ni tap", "Aktiv et")) { OemGuide.openAutostart(ctx) } })
-        add(WizStep("admin", "Silmə qoruması (Device admin)", "Uşaq Owly-ni silə bilməsin",
-            isAdminOn(ctx), listOf("Açılan ekranda «Aktiv et» bas."), emptyList(), "Aktiv et") { addAdmin() })
-        add(WizStep("bgloc", "Arxa planda məkan", "Tətbiq bağlı olanda da yeri göstərsin",
-            OemGuide.hasBackgroundLocation(ctx), listOf("Owly → İcazələr → Məkan → «Həmişə icazə ver» seç.", "Əvvəlcə adi məkan icazəsi verilmiş olmalıdır."),
-            listOf("İcazələr → Məkan", "Həmişə icazə ver"), "Aç") { go("bgloc", listOf("İcazələr → Məkan", "Həmişə icazə ver")) { OemGuide.openLocation(ctx) } })
+            listOf("Accessibility", s("Owly-ni tap", "Find Owly"), s("Açarı aç", "Turn on the switch")), s("Aç", "Open")) { go("acc", listOf("Accessibility", s("Owly-ni tap", "Find Owly"), s("Açarı aç", "Turn on the switch"))) { OemGuide.openAccessibility(ctx) } })
+        add(WizStep("notif", s("Bildiriş icazəsi", "Notification access"), s("Kim yazır (WhatsApp, Instagram və s.) görmək üçün", "To see who messages (WhatsApp, Instagram, etc.)"),
+            OemGuide.notifAccessOn(ctx), listOf(s("Siyahıda Owly-ni aç → «İcazə ver» təsdiqlə.", "Open Owly in the list → confirm «Allow».")),
+            listOf(s("Bildiriş icazəsi", "Notification access"), s("Owly-ni tap", "Find Owly"), s("Aç + təsdiqlə", "Open + confirm")), s("Aç", "Open")) { go("notif", listOf(s("Bildiriş icazəsi", "Notification access"), s("Owly-ni tap", "Find Owly"), s("Aç + təsdiqlə", "Open + confirm"))) { OemGuide.openNotifAccess(ctx) } })
+        add(WizStep("battery", s("Batareya məhdudiyyətsiz", "Battery unrestricted"), s("Arxa planda dayanmadan işləməsi üçün", "So it keeps running in the background"),
+            OemGuide.batteryUnrestricted(ctx), listOf(s("Owly üçün «Məhdudiyyət yoxdur» / «Optimallaşdırma» söndür seç.", "For Owly choose «Unrestricted» / turn off «Optimize».")),
+            listOf(s("Batareya", "Battery"), "Owly", s("Məhdudiyyət yoxdur", "Unrestricted")), s("Aç", "Open")) { go("battery", listOf(s("Batareya", "Battery"), "Owly", s("Məhdudiyyət yoxdur", "Unrestricted"))) { OemGuide.openBattery(ctx) } })
+        if (OemGuide.hasAutostart()) add(WizStep("autostart", s("Avto-başlanğıc (Autostart)", "Auto-start (Autostart)"), s("Telefon yenidən açılanda özü işə düşsün", "So it starts by itself when the phone reboots"),
+            null, listOf(s("Açılan siyahıda Owly-ni aktiv et.", "Enable Owly in the list that appears."), s("Açılmasa: Ayarlar → Proqramlar → Owly içindən tap.", "If it doesn't open: find it via Settings → Apps → Owly.")),
+            listOf(s("Autostart siyahısı", "Autostart list"), s("Owly-ni tap", "Find Owly"), s("Aktiv et", "Activate")), s("Aç", "Open")) { go("autostart", listOf(s("Autostart siyahısı", "Autostart list"), s("Owly-ni tap", "Find Owly"), s("Aktiv et", "Activate"))) { OemGuide.openAutostart(ctx) } })
+        add(WizStep("admin", s("Silmə qoruması (Device admin)", "Delete protection (Device admin)"), s("Uşaq Owly-ni silə bilməsin", "So the child can't delete Owly"),
+            isAdminOn(ctx), listOf(s("Açılan ekranda «Aktiv et» bas.", "Tap «Activate» on the screen that appears.")), emptyList(), s("Aktiv et", "Activate")) { addAdmin() })
+        add(WizStep("bgloc", s("Arxa planda məkan", "Background location"), s("Tətbiq bağlı olanda da yeri göstərsin", "Shows location even when the app is closed"),
+            OemGuide.hasBackgroundLocation(ctx), listOf(s("Owly → İcazələr → Məkan → «Həmişə icazə ver» seç.", "Owly → Permissions → Location → choose «Allow all the time»."), s("Əvvəlcə adi məkan icazəsi verilmiş olmalıdır.", "Regular location permission must be granted first.")),
+            listOf(s("İcazələr → Məkan", "Permissions → Location"), s("Həmişə icazə ver", "Allow all the time")), s("Aç", "Open")) { go("bgloc", listOf(s("İcazələr → Məkan", "Permissions → Location"), s("Həmişə icazə ver", "Allow all the time"))) { OemGuide.openLocation(ctx) } })
     }
 
     // battery / background-location detection is unreliable on some OEMs (Samsung
@@ -268,7 +268,7 @@ fun SetupWizardScreen(onClose: () -> Unit) {
         val n = nextNeeded()
         if (n == null) {
             autoMode = false; autoWatch = ""
-            android.widget.Toast.makeText(ctx, "✓ Quraşdırma tamamlandı", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(ctx, s("✓ Quraşdırma tamamlandı", "✓ Setup complete"), android.widget.Toast.LENGTH_SHORT).show()
             return
         }
         autoWatch = n.key
@@ -305,9 +305,9 @@ fun SetupWizardScreen(onClose: () -> Unit) {
 
     // ONE consistent model drives the whole screen via effDone(), so the buckets,
     // the header count, the auto button and the "all done" card can never disagree:
-    //   done          → collapsed "✓ N icazə verilib" line (detected OR soft+acked)
+    //   done          → collapsed s("✓ N icazə verilib", "✓ N granted") line (detected OR soft+acked)
     //   todo          → numbered to-do cards (detectable, not done)
-    //   manualPending → "Əl ilə yoxla" section (autostart not yet acked)
+    //   manualPending → s("Əl ilə yoxla", "Check manually") section (autostart not yet acked)
     val doneList = steps.filter { effDone(it) }
     val todo = steps.filter { !effDone(it) && it.status != null }
     val manualPending = steps.filter { !effDone(it) && it.status == null }
@@ -320,19 +320,19 @@ fun SetupWizardScreen(onClose: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth()) {
             Spacer(Modifier.weight(1f))
-            Text("Bağla", color = WMut, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            Text(s("Bağla", "Close"), color = WMut, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onClose() }.padding(horizontal = 10.dp, vertical = 4.dp))
         }
         Spacer(Modifier.height(4.dp))
 
-        // Header: owl logo + "Quraşdırma" + device, with the progress ring.
+        // Header: owl logo + s("Quraşdırma", "Setup") + device, with the progress ring.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF0E1714)), contentAlignment = Alignment.Center) {
                 Image(painterResource(R.drawable.owl), "Owly", modifier = Modifier.size(40.dp))
             }
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
-                Text("Quraşdırma", color = WTx, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                Text(s("Quraşdırma", "Setup"), color = WTx, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
                 Text(OemGuide.deviceLabel(), color = WMut, fontSize = 12.sp)
             }
             ProgressRing(doneCount, total)
@@ -349,8 +349,8 @@ fun SetupWizardScreen(onClose: () -> Unit) {
             Spacer(Modifier.height(14.dp))
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF241A08)), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.padding(14.dp)) {
-                    Text("⚠ Samsung qeydi", color = OwlyAmber, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("Samsung sideload proqramlara accessibility-ni «məhdudlaşdırır». Əvvəlcə Owly-ni açmağa cəhd et (boz çıxar), sonra Proqramlar → Owly → ⋮ → «Allow restricted settings» ver. One UI 6.1.1+-da əvvəlcə «Auto Blocker»-i söndür.",
+                    Text(s("⚠ Samsung qeydi", "⚠ Samsung note"), color = OwlyAmber, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(s("Samsung sideload proqramlara accessibility-ni «məhdudlaşdırır». Əvvəlcə Owly-ni açmağa cəhd et (boz çıxar), sonra Proqramlar → Owly → ⋮ → «Allow restricted settings» ver. One UI 6.1.1+-da əvvəlcə «Auto Blocker»-i söndür.", "Samsung «restricts» accessibility for sideloaded apps. First try to turn Owly on (it greys out), then Apps → Owly → ⋮ → «Allow restricted settings». On One UI 6.1.1+ turn off «Auto Blocker» first."),
                         color = Color(0xFFE8D9B8), fontSize = 12.5.sp, modifier = Modifier.padding(top = 6.dp))
                 }
             }
@@ -360,10 +360,10 @@ fun SetupWizardScreen(onClose: () -> Unit) {
             Spacer(Modifier.height(14.dp))
             FinishCard()
         } else {
-            SectionLabel("Qalan addımlar")
+            SectionLabel(s("Qalan addımlar", "Remaining steps"))
             todo.forEach { s ->
                 // Soft steps (battery/bgloc) fold once opened, since their grant can't
-                // be detected reliably — ack them when the user taps "Aç".
+                // be detected reliably — ack them when the user taps s("Aç", "Open").
                 val shown = if (s.key in softKeys) s.copy(onAction = { ackSoft(s); s.onAction() }) else s
                 key(s.key) { WizCard(shown) }
                 Spacer(Modifier.height(11.dp))
@@ -371,9 +371,9 @@ fun SetupWizardScreen(onClose: () -> Unit) {
         }
 
         // Undetectable (manual) steps — their own section; opening one acks it so on
-        // return it folds into "Verilənlər" and leaves the screen.
+        // return it folds into s("Verilənlər", "Granted") and leaves the screen.
         if (manualPending.isNotEmpty()) {
-            SectionLabel("Əl ilə yoxla")
+            SectionLabel(s("Əl ilə yoxla", "Check manually"))
             manualPending.forEach { s ->
                 key(s.key) {
                     WizCard(s.copy(onAction = {
@@ -387,7 +387,7 @@ fun SetupWizardScreen(onClose: () -> Unit) {
         }
 
         if (doneList.isNotEmpty()) {
-            SectionLabel("Verilənlər")
+            SectionLabel(s("Verilənlər", "Granted"))
             DoneCollapsed(doneList)
         }
         Spacer(Modifier.height(26.dp))
@@ -422,8 +422,8 @@ private fun AutoButton(running: Boolean, onClick: () -> Unit) {
         Text("⚡", fontSize = 22.sp)
         Spacer(Modifier.width(12.dp))
         Column {
-            Text(if (running) "Davam edir…" else "Avtomatik qur", color = Color(0xFF05221D), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-            Text("Qalan icazələri ardıcıl özü açır", color = Color(0xCC05221D), fontSize = 12.sp)
+            Text(if (running) s("Davam edir…", "In progress…") else s("Avtomatik qur", "Auto setup"), color = Color(0xFF05221D), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+            Text(s("Qalan icazələri ardıcıl özü açır", "Opens the remaining permissions one by one"), color = Color(0xCC05221D), fontSize = 12.sp)
         }
     }
 }
@@ -440,8 +440,8 @@ private fun FinishCard() {
         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1D4A3C))) {
         Column(Modifier.fillMaxWidth().padding(26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("🎉", fontSize = 38.sp)
-            Text("Hər şey hazırdır", color = WGreen, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 8.dp))
-            Text("Bütün icazələr verildi. Owly tam işləyir.", color = WMut, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
+            Text(s("Hər şey hazırdır", "Everything is ready"), color = WGreen, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 8.dp))
+            Text(s("Bütün icazələr verildi. Owly tam işləyir.", "All permissions granted. Owly works fully."), color = WMut, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
         }
     }
 }
@@ -457,7 +457,7 @@ private fun DoneCollapsed(done: List<WizStep>) {
                     Text("✓", color = WGreen, fontSize = 15.sp, fontWeight = FontWeight.Black)
                 }
                 Spacer(Modifier.width(11.dp))
-                Text("İcazə verilib", color = WTx, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(s("İcazə verilib", "Granted"), color = WTx, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Text("${done.size}", color = WMut, fontSize = 13.sp)
                 Spacer(Modifier.width(8.dp))
                 Text(if (open) "▲" else "▼", color = WMut, fontSize = 11.sp)

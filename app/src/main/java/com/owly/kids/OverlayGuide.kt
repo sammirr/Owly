@@ -133,12 +133,12 @@ class OverlayGuide : Service() {
             applyTexts()
 
             val row = LinearLayout(this).apply { setPadding(0, dp(10), 0, 0) }
-            val back = tv(" Proqrama qayıt ", 13f, "#EAF3F3", true).apply {
+            val back = tv(s(" Proqrama qayıt ", " Back to app "), 13f, "#EAF3F3", true).apply {
                 background = pill("#1E2A26"); setPadding(dp(12), dp(7), dp(12), dp(7))
                 setOnClickListener { backToApp() }
             }
             row.addView(back)
-            val close = tv("   ✕ Bağla", 13f, "#8CA0A0", true).apply {
+            val close = tv(s("   ✕ Bağla", "   ✕ Close"), 13f, "#8CA0A0", true).apply {
                 setPadding(dp(12), dp(7), dp(8), dp(7)); setOnClickListener { stopSelf() }
             }
             row.addView(close)
@@ -163,9 +163,9 @@ class OverlayGuide : Service() {
         val l1 = line1 ?: return
         drawWay()
         l1.setTextColor(Color.parseColor("#EAF3F3"))
-        l1.text = title ?: "👇  Siyahıda \"Owly\"-ni tap"
+        l1.text = title ?: s("👇  Siyahıda \"Owly\"-ni tap", "👇  Find \"Owly\" in the list")
         line2?.visibility = if (steps.isNotEmpty() && body == null) View.GONE else View.VISIBLE
-        line2?.text = body ?: "sonra açarı aç. \"Məhdudlaşdırılmış ayar\" çıxsa — OK bas və proqrama qayıt; sihirbaz növbəti addımı göstərəcək."
+        line2?.text = body ?: s("sonra açarı aç. \"Məhdudlaşdırılmış ayar\" çıxsa — OK bas və proqrama qayıt; sihirbaz növbəti addımı göstərəcək.", "then turn the switch on. If \"Restricted setting\" appears — tap OK and return to the app; the wizard will show the next step.")
     }
 
     /** Numbered way: ① section → ② Owly → ③ switch. */
@@ -210,11 +210,11 @@ class OverlayGuide : Service() {
         override fun run() {
             ticks++
             if (watch.isNotEmpty() && granted(this@OverlayGuide, watch)) {
-                line1?.text = "✓ İcazə verildi!"
+                line1?.text = s("✓ İcazə verildi!", "✓ Granted!")
                 line1?.setTextColor(Color.parseColor("#34D399"))
                 way?.visibility = View.GONE
                 line2?.visibility = View.VISIBLE
-                line2?.text = "İndi proqrama qayıt, sihirbaz növbəti addımı göstərəcək."
+                line2?.text = s("İndi proqrama qayıt, sihirbaz növbəti addımı göstərəcək.", "Now return to the app; the wizard will show the next step.")
                 ui.postDelayed({ stopSelf() }, 2200)
                 return
             }

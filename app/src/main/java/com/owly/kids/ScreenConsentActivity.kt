@@ -29,7 +29,7 @@ class ScreenConsentActivity : ComponentActivity() {
             // loop re-prompts correctly.
             prefs.edit().putBoolean("consent_denied", false).putBoolean("mp_active", true).apply()
             ScreenCaptureService.start(this, res.resultCode, data)
-            Toast.makeText(this, "Canlı ekran aktivdir", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, s("Canlı ekran aktivdir", "Live screen is active"), Toast.LENGTH_SHORT).show()
         } else {
             // Child cancelled — flag it and clear the "dialog on screen" marker at
             // once so the re-pop loop brings the consent straight back (~0.2s). The
@@ -54,7 +54,7 @@ class ScreenConsentActivity : ComponentActivity() {
             else mpm.createScreenCaptureIntent()
             launcher.launch(intent)
         } catch (e: Exception) {
-            Toast.makeText(this, "Bu cihazda ekran çəkilişi dəstəklənmir", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, s("Bu cihazda ekran çəkilişi dəstəklənmir", "Screen capture isn't supported on this device"), Toast.LENGTH_SHORT).show()
             finish()
         }
     }

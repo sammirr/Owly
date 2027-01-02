@@ -58,17 +58,17 @@ class RingActivity : Activity() {
             })
         } catch (e: Exception) {}
         root.addView(TextView(this).apply {
-            text = "\uD83D\uDD0A Telefonu tap"
+            text = s("\uD83D\uDD0A Telefonu tap", "\uD83D\uDD0A Find phone")
             setTextColor(android.graphics.Color.WHITE); textSize = 26f
             gravity = Gravity.CENTER; setPadding(0, 28, 0, 8)
         })
         root.addView(TextView(this).apply {
-            text = "Owly bu telefonu axtarır."
+            text = s("Owly bu telefonu axtarır.", "Owly is looking for this phone.")
             setTextColor(android.graphics.Color.rgb(170, 190, 180)); textSize = 15f
             gravity = Gravity.CENTER; setPadding(0, 0, 0, 40)
         })
         root.addView(Button(this).apply {
-            text = "Dayandır"
+            text = s("Dayandır", "Stop")
             setOnClickListener { stopAll(); finish() }
         })
         setContentView(root)

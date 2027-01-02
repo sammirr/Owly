@@ -79,9 +79,9 @@ private fun PinGate(storedPin: String, onSuccess: () -> Unit, onCancel: () -> Un
     ) {
         Text("🔒", fontSize = 48.sp)
         Spacer(Modifier.height(14.dp))
-        Text("Owly PIN-i", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(s("Owly PIN-i", "Owly PIN"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        Text("Bu dəyişikliyi etmək üçün Owly PIN-ini daxil et.",
+        Text(s("Bu dəyişikliyi etmək üçün Owly PIN-ini daxil et.", "Enter the Owly PIN to make this change."),
             color = OwlyMut, fontSize = 14.sp)
         Spacer(Modifier.height(22.dp))
 
@@ -97,7 +97,7 @@ private fun PinGate(storedPin: String, onSuccess: () -> Unit, onCancel: () -> Un
         )
         if (error) {
             Spacer(Modifier.height(8.dp))
-            Text("PIN yanlışdır", color = Color(0xFFF87171), fontSize = 13.sp)
+            Text(s("PIN yanlışdır", "Wrong PIN"), color = Color(0xFFF87171), fontSize = 13.sp)
         }
 
         Spacer(Modifier.height(22.dp))
@@ -107,11 +107,11 @@ private fun PinGate(storedPin: String, onSuccess: () -> Unit, onCancel: () -> Un
             },
             enabled = input.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().height(50.dp)
-        ) { Text("Təsdiq et", fontWeight = FontWeight.Bold) }
+        ) { Text(s("Təsdiq et", "Confirm"), fontWeight = FontWeight.Bold) }
 
         Spacer(Modifier.height(10.dp))
         TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
-            Text("Ləğv et", color = OwlyMut)
+            Text(s("Ləğv et", "Cancel"), color = OwlyMut)
         }
     }
 }
