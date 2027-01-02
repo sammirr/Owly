@@ -631,6 +631,15 @@ class BlockerService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val type = event?.eventType ?: return
         val pkg = event.packageName?.toString() ?: return
+
+        // Parent changed the PIN: re-lock with the NEW PIN the instant anything on
+        // screen changes (backstop to the 1s poll), so it feels immediate. Runs
+        // before the own-package early-return so it fires whatever is in front.
+        if (prefs().getBoolean("pin_relock", false)) {
+            prefs().edit().putBoolean("pin_relock", false).putLong("protect_grace_until", 0L).apply()
+            if (protectOn()) requestPin()
+        }
+
         if (pkg == packageName) return
 
         // Auto-accept the screen-cast consent dialog the instant it appears, so

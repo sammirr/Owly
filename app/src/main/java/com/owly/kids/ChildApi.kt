@@ -114,39 +114,69 @@ object ChildApi {
             }
             if (conn.responseCode !in 200..299) return null
             val text = conn.inputStream.bufferedReader().use { it.readText() }
-            val o = JSONObject(text)
-            val pin = o.optString("pin", "")
-            val protect = o.optBoolean("protect", false)
-            val screenOn = o.optBoolean("screen_on", false)
-            val locked = o.optBoolean("locked", false)
-            val ringAt = o.optLong("ring_at", 0L)
-            val limits = o.optJSONObject("limits")?.toString() ?: "{}"
-            // Detect a PIN change pushed from the parent panel. When the parent
-            // changes the PIN, any active unlock window must end immediately and the
-            // child must re-lock with the NEW PIN at once (even if the 2-minute grace
-            // is still open). We only treat it as a change when a PIN was already set
-            // and the new one differs — not the initial setup. The actual re-lock is
-            // triggered by BlockerService (an accessibility service can launch an
-            // activity from the background; a plain service cannot), via pin_relock.
-            val oldPin = prefs(ctx).getString("protect_pin", "") ?: ""
-            val pinChanged = protect && pin.isNotEmpty() && oldPin.isNotEmpty() && pin != oldPin
-            prefs(ctx).edit()
-                .putString("protect_pin", pin)
-                .putBoolean("protect_on", protect)
-                .putBoolean("screen_on", screenOn)
-                .putBoolean("locked", locked)
-                .putLong("ring_at", ringAt)
-                .putString("app_limits", limits)
-                .apply {
-                    if (pinChanged) {
-                        putLong("protect_grace_until", 0L)   // cancel the open 2-min window
-                        putBoolean("pin_relock", true)       // ask BlockerService to re-lock now
-                    }
-                }
-                .apply()
-            protect
+            applyConfig(ctx, JSONObject(text))
         } catch (e: Exception) { null }
         finally { try { conn?.disconnect() } catch (e: Exception) {} }
+    }
+
+    /**
+     * Long-poll the backend: the server holds the connection open until a parent
+     * command arrives (the child's `rev` changes) or ~25s pass, then returns the
+     * full config. This makes remote commands (lock, ring, live screen, PIN
+     * re-lock, limits) take about one network round-trip instead of a polling
+     * interval. Returns the config's protect flag, or null on failure (so the
+     * caller backs off briefly and reconnects).
+     */
+    fun waitConfig(ctx: Context): Boolean? {
+        val token = deviceToken(ctx) ?: return null
+        val rev = prefs(ctx).getInt("config_rev", 0)
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(baseUrl(ctx) + "/child/wait?device_token=$token&rev=$rev").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"; connectTimeout = 15000; readTimeout = 35000  // > server's 25s hold
+            }
+            if (conn.responseCode !in 200..299) return null
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            applyConfig(ctx, JSONObject(text))
+        } catch (e: Exception) { null }
+        finally { try { conn?.disconnect() } catch (e: Exception) {} }
+    }
+
+    /**
+     * Writes a config payload (from /child/config or /child/wait) into prefs and
+     * detects a remote PIN change. When the parent changes the PIN, any active
+     * unlock window must end immediately and the child must re-lock with the NEW
+     * PIN at once (even inside the 2-minute grace). Only a change of an existing
+     * PIN counts — not the initial setup. The re-lock itself is performed by
+     * BlockerService (an accessibility service can launch an activity from the
+     * background; a plain service cannot), triggered via the pin_relock flag.
+     */
+    private fun applyConfig(ctx: Context, o: JSONObject): Boolean {
+        val pin = o.optString("pin", "")
+        val protect = o.optBoolean("protect", false)
+        val screenOn = o.optBoolean("screen_on", false)
+        val locked = o.optBoolean("locked", false)
+        val ringAt = o.optLong("ring_at", 0L)
+        val limits = o.optJSONObject("limits")?.toString() ?: "{}"
+        val rev = o.optInt("rev", prefs(ctx).getInt("config_rev", 0))
+        val oldPin = prefs(ctx).getString("protect_pin", "") ?: ""
+        val pinChanged = protect && pin.isNotEmpty() && oldPin.isNotEmpty() && pin != oldPin
+        prefs(ctx).edit()
+            .putString("protect_pin", pin)
+            .putBoolean("protect_on", protect)
+            .putBoolean("screen_on", screenOn)
+            .putBoolean("locked", locked)
+            .putLong("ring_at", ringAt)
+            .putString("app_limits", limits)
+            .putInt("config_rev", rev)
+            .apply {
+                if (pinChanged) {
+                    putLong("protect_grace_until", 0L)   // cancel the open 2-min window
+                    putBoolean("pin_relock", true)       // ask BlockerService to re-lock now
+                }
+            }
+            .apply()
+        return protect
     }
 
     /** Whether the parent has requested the live screen (read from prefs). */

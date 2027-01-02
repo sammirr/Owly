@@ -114,11 +114,15 @@ def init_db():
             c.commit()
         except Exception:
             pass
-        # Migration: remote lock, find-device ring, per-app daily limits.
+        # Migration: remote lock, find-device ring, per-app daily limits, and a
+        # command revision counter. `rev` is bumped on every parent command so the
+        # child's long-poll (/child/wait) can return the instant a command arrives,
+        # instead of waiting for the next periodic config fetch.
         for stmt in (
             "ALTER TABLE children ADD COLUMN locked INTEGER DEFAULT 0",
             "ALTER TABLE children ADD COLUMN ring_at INTEGER DEFAULT 0",
             "ALTER TABLE children ADD COLUMN app_limits TEXT DEFAULT ''",
+            "ALTER TABLE children ADD COLUMN rev INTEGER DEFAULT 0",
         ):
             try:
                 c.execute(stmt)
@@ -295,6 +299,9 @@ def parent_set_pin(body: PinReq, authorization: str = Header(None)):
     pin = body.pin.strip()[:32]
     with closing(db()) as c:
         c.execute("UPDATE parents SET pin=? WHERE id=?", (pin, parent["id"]))
+        # Bump every child of this parent so their long-poll wakes and re-locks
+        # with the new PIN at once.
+        c.execute("UPDATE children SET rev = COALESCE(rev,0) + 1 WHERE parent_id=?", (parent["id"],))
         c.commit()
     return {"ok": True, "pin": pin}
 
@@ -305,17 +312,23 @@ def parent_get_pin(authorization: str = Header(None)):
     return {"pin": _parent_pin(parent)}
 
 
-@app.get("/child/config")
-def child_config(device_token: str):
-    """The child reads its protection PIN and whether live screen is requested."""
-    child = child_by_devtoken(device_token)
+def bump_rev(c, child_id: int):
+    """Increment a child's command revision so its long-poll (/child/wait) wakes
+    immediately. Call inside an open db() transaction, before commit()."""
+    c.execute("UPDATE children SET rev = COALESCE(rev,0) + 1 WHERE id=?", (child_id,))
+
+
+def _config_for(child: sqlite3.Row, touch_seen: bool = True) -> dict:
+    """Build the child's command/config payload (shared by /child/config and
+    /child/wait). Re-reads the child row so `rev`/TTL are current."""
     with closing(db()) as c:
-        row = c.execute("SELECT pin FROM parents WHERE id=?", (child["parent_id"],)).fetchone()
-        # The child polls this every few seconds, so use it as the heartbeat that
-        # keeps the online/offline status fresh (incl. right after a reconnect).
-        c.execute("UPDATE children SET last_seen=? WHERE id=?", (int(time.time()), child["id"]))
-        c.commit()
-    pin = (row["pin"] if row and row["pin"] else "")
+        fresh = c.execute("SELECT * FROM children WHERE id=?", (child["id"],)).fetchone()
+        prow = c.execute("SELECT pin FROM parents WHERE id=?", (child["parent_id"],)).fetchone()
+        if touch_seen:
+            c.execute("UPDATE children SET last_seen=? WHERE id=?", (int(time.time()), child["id"]))
+            c.commit()
+    child = fresh if fresh is not None else child
+    pin = (prow["pin"] if prow and prow["pin"] else "")
     def col(name, default):
         try:
             v = child[name]
@@ -323,11 +336,8 @@ def child_config(device_token: str):
         except (IndexError, KeyError):
             return default
     # Live screen is ON only while its TTL is still in the future — i.e. while the
-    # parent is actively viewing and keeping it fresh. No sticky flag that can get
-    # stuck "on" and make the consent dialog pop when nobody is watching.
+    # parent is actively viewing and keeping it fresh.
     screen_on = int(col("screen_until", 0) or 0) > int(time.time())
-    locked = bool(col("locked", 0))
-    ring_at = int(col("ring_at", 0) or 0)
     raw_limits = col("app_limits", "") or ""
     try:
         limits = json.loads(raw_limits) if raw_limits else {}
@@ -335,8 +345,45 @@ def child_config(device_token: str):
         limits = {}
     return {
         "pin": pin, "protect": bool(pin), "screen_on": screen_on,
-        "locked": locked, "ring_at": ring_at, "limits": limits,
+        "locked": bool(col("locked", 0)), "ring_at": int(col("ring_at", 0) or 0),
+        "limits": limits, "rev": int(col("rev", 0) or 0),
     }
+
+
+@app.get("/child/config")
+def child_config(device_token: str):
+    """The child reads its protection PIN and whether live screen is requested."""
+    child = child_by_devtoken(device_token)
+    return _config_for(child)
+
+
+@app.get("/child/wait")
+def child_wait(device_token: str, rev: int = 0):
+    """Long-poll: block until this child's command revision differs from `rev`
+    (a parent command arrived) or ~25s pass, then return the full config. The
+    child reconnects immediately with the returned `rev`, so parent commands
+    reach it in about one network round-trip instead of a polling interval."""
+    child = child_by_devtoken(device_token)
+    cid = child["id"]
+    cur = rev
+    now0 = time.time()
+    deadline = now0 + 25.0
+    last_seen_at = 0.0
+    while time.time() < deadline:
+        with closing(db()) as c:
+            r = c.execute("SELECT rev FROM children WHERE id=?", (cid,)).fetchone()
+            cur = int((r["rev"] if r and r["rev"] is not None else 0))
+            # Refresh the online/offline heartbeat at most every 5s while holding,
+            # to avoid constant writes that would contend with parent commands.
+            nowt = time.time()
+            if nowt - last_seen_at >= 5.0:
+                c.execute("UPDATE children SET last_seen=? WHERE id=?", (int(nowt), cid))
+                c.commit()
+                last_seen_at = nowt
+        if cur != rev:
+            break
+        time.sleep(0.25)
+    return _config_for(child, touch_seen=True)
 
 
 @app.post("/child/screen")
@@ -379,6 +426,7 @@ def parent_screen_request(child_id: int, body: ScreenToggle, authorization: str 
     with closing(db()) as c:
         c.execute("UPDATE children SET screen_until=?, screen_on=? WHERE id=?",
                   (until, 1 if body.on else 0, child_id))
+        bump_rev(c, child_id)
         c.commit()
     return {"ok": True, "on": body.on}
 
@@ -390,6 +438,7 @@ def parent_lock(child_id: int, body: ScreenToggle, authorization: str = Header(N
     _owned_child(parent["id"], child_id)
     with closing(db()) as c:
         c.execute("UPDATE children SET locked=? WHERE id=?", (1 if body.on else 0, child_id))
+        bump_rev(c, child_id)
         c.commit()
     return {"ok": True, "locked": body.on}
 
@@ -402,6 +451,7 @@ def parent_ring(child_id: int, authorization: str = Header(None)):
     now = int(time.time())
     with closing(db()) as c:
         c.execute("UPDATE children SET ring_at=? WHERE id=?", (now, child_id))
+        bump_rev(c, child_id)
         c.commit()
     return {"ok": True, "ring_at": now}
 
@@ -435,6 +485,7 @@ def parent_set_limits(child_id: int, body: LimitsReq, authorization: str = Heade
             pass
     with closing(db()) as c:
         c.execute("UPDATE children SET app_limits=? WHERE id=?", (json.dumps(clean), child_id))
+        bump_rev(c, child_id)
         c.commit()
     return {"ok": True, "limits": clean}
 

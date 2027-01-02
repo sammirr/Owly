@@ -40,6 +40,7 @@ class OwlySyncService : Service() {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var loopJob: Job? = null
     private var screenJob: Job? = null
+    private var waitJob: Job? = null
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -70,40 +71,69 @@ class OwlySyncService : Service() {
         // the accessibility service — so they keep working even when Android
         // disables accessibility (e.g. right after an app update).
         if (screenJob == null) {
+            // Safety-net loop: keeps the lock overlay / ring / projection in the
+            // right state and re-syncs config periodically even if the long-poll
+            // connection drops. The long-poll (waitJob) is what makes commands feel
+            // instant; this loop is the fallback and the screen-consent driver.
             screenJob = scope.launch {
                 var tick = 0
                 while (isActive) {
                     var denied = false
                     try {
-                        // Config heartbeat every ~6s (keeps online status + flags fresh).
-                        if (tick % 4 == 0) { try { ChildApi.fetchConfig(applicationContext) } catch (e: Exception) {} }
-                        val p = prefs()
-
-                        if (p.getBoolean("locked", false)) showLockOverlay() else hideLockOverlay()
-
-                        val ringAt = p.getLong("ring_at", 0L)
-                        if (ringAt > 0 && ringAt > p.getLong("ring_handled", 0L)) {
-                            p.edit().putLong("ring_handled", ringAt).apply()
-                            try {
-                                startActivity(Intent(applicationContext, RingActivity::class.java)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
-                            } catch (e: Exception) {}
-                        }
-
-                        // Back off while another app (Discord/WhatsApp/Meet...) is
-                        // showing its own screen-cast consent, so we don't pop over it.
-                        val otherCast = p.getLong("other_cast_until", 0L) > System.currentTimeMillis()
-                        if (p.getBoolean("screen_on", false) && !p.getBoolean("mp_active", false) && !otherCast) {
-                            denied = p.getBoolean("consent_denied", false)
-                            ensureProjection()
-                        }
+                        // Config refresh every ~12s as a fallback (the long-poll
+                        // normally delivers changes far sooner).
+                        if (tick % 8 == 0) { try { ChildApi.fetchConfig(applicationContext) } catch (e: Exception) {} }
+                        denied = prefs().getBoolean("consent_denied", false) &&
+                            prefs().getBoolean("screen_on", false) && !prefs().getBoolean("mp_active", false)
+                        applyReactions()
                     } catch (e: Exception) {}
                     tick++
                     delay(if (denied) 500 else 1500)
                 }
             }
         }
+        if (waitJob == null) {
+            // Persistent long-poll: holds a connection to /child/wait; the server
+            // returns the instant a parent command arrives, and we apply it right
+            // away, then immediately reconnect. This is what gives near-instant
+            // reactions to lock / ring / live-screen / PIN-change / limits.
+            waitJob = scope.launch {
+                while (isActive) {
+                    val ok = try { ChildApi.waitConfig(applicationContext) } catch (e: Exception) { null }
+                    if (ok != null) {
+                        try { applyReactions() } catch (e: Exception) {}
+                    } else {
+                        // Connection failed (offline / server down): back off briefly
+                        // so we don't hammer, then retry.
+                        delay(2000)
+                    }
+                }
+            }
+        }
         return START_STICKY
+    }
+
+    /** Applies the current command state: lock overlay, find-device ring, and the
+     *  live-screen consent. Called by both the safety-net loop and the long-poll. */
+    private fun applyReactions() {
+        val p = prefs()
+        if (p.getBoolean("locked", false)) showLockOverlay() else hideLockOverlay()
+
+        val ringAt = p.getLong("ring_at", 0L)
+        if (ringAt > 0 && ringAt > p.getLong("ring_handled", 0L)) {
+            p.edit().putLong("ring_handled", ringAt).apply()
+            try {
+                startActivity(Intent(applicationContext, RingActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            } catch (e: Exception) {}
+        }
+
+        // Back off while another app (Discord/WhatsApp/Meet...) is showing its own
+        // screen-cast consent, so we don't pop over it.
+        val otherCast = p.getLong("other_cast_until", 0L) > System.currentTimeMillis()
+        if (p.getBoolean("screen_on", false) && !p.getBoolean("mp_active", false) && !otherCast) {
+            ensureProjection()
+        }
     }
 
     private fun prefs() = getSharedPreferences("owly", Context.MODE_PRIVATE)
@@ -250,6 +280,7 @@ class OwlySyncService : Service() {
     override fun onDestroy() {
         loopJob?.cancel()
         screenJob?.cancel()
+        waitJob?.cancel()
         hideLockOverlay()
         scope.cancel()
         super.onDestroy()
