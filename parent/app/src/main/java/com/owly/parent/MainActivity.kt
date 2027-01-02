@@ -107,6 +107,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Lang.init(this)
+        // Ask for notification permission (Android 13+) and start the call-alert
+        // watcher if the parent is already logged in.
+        if (Build.VERSION.SDK_INT >= 33) {
+            try { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101) } catch (e: Exception) {}
+        }
+        if (Api.token(this) != null) AlertService.start(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = CardC)) {
                 OwlBackground { Root() }
@@ -139,8 +145,11 @@ fun OwlBackground(content: @Composable () -> Unit) {
 fun Root() {
     val ctx = LocalContext.current
     var loggedIn by remember { mutableStateOf(Api.token(ctx) != null) }
-    if (loggedIn) MainShell(onLogout = { Api.setToken(ctx, null); loggedIn = false })
-    else AuthScreen(onDone = { loggedIn = true })
+    if (loggedIn) MainShell(onLogout = {
+        Api.setToken(ctx, null); loggedIn = false
+        try { ctx.stopService(Intent(ctx, AlertService::class.java)) } catch (e: Exception) {}
+    })
+    else AuthScreen(onDone = { loggedIn = true; AlertService.start(ctx) })
 }
 
 /* ---------------- Auth ---------------- */
