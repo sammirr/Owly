@@ -49,6 +49,12 @@ class BlockerService : AccessibilityService() {
             try {
                 val p = prefs()
                 if (p.getBoolean("screen_on", false) && !p.getBoolean("mp_active", false)) maybeAutoAcceptCast()
+                // Parent changed the PIN: end any open unlock window and re-lock now
+                // with the new PIN. ChildApi set this flag when it saw the new PIN.
+                if (p.getBoolean("pin_relock", false)) {
+                    p.edit().putBoolean("pin_relock", false).putLong("protect_grace_until", 0L).apply()
+                    if (protectOn()) requestPin()
+                }
             } catch (e: Exception) {}
             handler.postDelayed(this, 1000)
         }

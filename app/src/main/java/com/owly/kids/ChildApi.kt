@@ -121,6 +121,15 @@ object ChildApi {
             val locked = o.optBoolean("locked", false)
             val ringAt = o.optLong("ring_at", 0L)
             val limits = o.optJSONObject("limits")?.toString() ?: "{}"
+            // Detect a PIN change pushed from the parent panel. When the parent
+            // changes the PIN, any active unlock window must end immediately and the
+            // child must re-lock with the NEW PIN at once (even if the 2-minute grace
+            // is still open). We only treat it as a change when a PIN was already set
+            // and the new one differs — not the initial setup. The actual re-lock is
+            // triggered by BlockerService (an accessibility service can launch an
+            // activity from the background; a plain service cannot), via pin_relock.
+            val oldPin = prefs(ctx).getString("protect_pin", "") ?: ""
+            val pinChanged = protect && pin.isNotEmpty() && oldPin.isNotEmpty() && pin != oldPin
             prefs(ctx).edit()
                 .putString("protect_pin", pin)
                 .putBoolean("protect_on", protect)
@@ -128,6 +137,12 @@ object ChildApi {
                 .putBoolean("locked", locked)
                 .putLong("ring_at", ringAt)
                 .putString("app_limits", limits)
+                .apply {
+                    if (pinChanged) {
+                        putLong("protect_grace_until", 0L)   // cancel the open 2-min window
+                        putBoolean("pin_relock", true)       // ask BlockerService to re-lock now
+                    }
+                }
                 .apply()
             protect
         } catch (e: Exception) { null }
