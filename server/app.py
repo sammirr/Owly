@@ -474,15 +474,55 @@ def parent_get_limits(child_id: int, authorization: str = Header(None)):
 def parent_set_limits(child_id: int, body: LimitsReq, authorization: str = Header(None)):
     parent = parent_by_token(authorization)
     _owned_child(parent["id"], child_id)
-    # Keep only positive integer minutes; drop zeros/removals.
+    # A per-app limit is either a positive integer (legacy: daily minutes) or an
+    # object that may carry a daily-minute cap AND/OR a time window:
+    #   {"min": 60, "win": 1, "days": [0,1,4], "start": "18:00", "end": "19:00"}
+    # days are 0=Mon .. 6=Sun; an empty/absent days list means "every day".
+    import re as _re
+    def _valid_hm(s):
+        if not isinstance(s, str):
+            return None
+        if _re.match(r"^\d{1,2}:\d{2}$", s):
+            h, mm = s.split(":")
+            h, mm = int(h), int(mm)
+            if 0 <= h <= 23 and 0 <= mm <= 59:
+                return "%02d:%02d" % (h, mm)
+        return None
+    def _clean_val(v):
+        # Legacy plain minutes.
+        if isinstance(v, bool):
+            return None
+        if isinstance(v, (int, float)):
+            m = int(v)
+            return m if m > 0 else None
+        if isinstance(v, dict):
+            out = {}
+            try:
+                m = int(v.get("min") or 0)
+            except Exception:
+                m = 0
+            if m > 0:
+                out["min"] = m
+            vs, ve = _valid_hm(v.get("start")), _valid_hm(v.get("end"))
+            if vs and ve:
+                days = []
+                raw = v.get("days")
+                if isinstance(raw, list):
+                    for d in raw:
+                        try:
+                            di = int(d)
+                        except Exception:
+                            continue
+                        if 0 <= di <= 6 and di not in days:
+                            days.append(di)
+                out.update({"win": 1, "start": vs, "end": ve, "days": sorted(days)})
+            return out or None
+        return None
     clean = {}
     for k, v in (body.limits or {}).items():
-        try:
-            m = int(v)
-            if m > 0:
-                clean[str(k)] = m
-        except Exception:
-            pass
+        cv = _clean_val(v)
+        if cv is not None:
+            clean[str(k)] = cv
     with closing(db()) as c:
         c.execute("UPDATE children SET app_limits=? WHERE id=?", (json.dumps(clean), child_id))
         bump_rev(c, child_id)

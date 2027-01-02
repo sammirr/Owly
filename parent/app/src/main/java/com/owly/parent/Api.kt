@@ -134,16 +134,63 @@ object Api {
     fun ring(ctx: Context, childId: Int) {
         request(ctx, "POST", "/parent/child/$childId/ring", JSONObject(), auth = true)
     }
-    fun getLimits(ctx: Context, childId: Int): Map<String, Int> {
+    /**
+     * A per-app limit: an optional daily-minute cap AND/OR a time window
+     * (selected weekdays + start/end hour). days are 0=Mon..6=Sun; an empty set
+     * means every day. winOn marks whether the time window is active.
+     */
+    data class AppLimit(
+        val min: Int = 0,
+        val winOn: Boolean = false,
+        val days: Set<Int> = emptySet(),
+        val start: String = "18:00",
+        val end: String = "19:00"
+    ) {
+        val isEmpty: Boolean get() = min <= 0 && !winOn
+    }
+
+    fun getLimits(ctx: Context, childId: Int): Map<String, AppLimit> {
         val r = JSONObject(request(ctx, "GET", "/parent/child/$childId/limits", auth = true))
         val o = r.optJSONObject("limits") ?: return emptyMap()
-        val m = HashMap<String, Int>()
-        for (k in o.keys()) m[k] = o.optInt(k, 0)
+        val m = HashMap<String, AppLimit>()
+        for (k in o.keys()) {
+            val v = o.opt(k)
+            if (v is JSONObject) {
+                val days = HashSet<Int>()
+                v.optJSONArray("days")?.let { arr -> for (i in 0 until arr.length()) days.add(arr.optInt(i)) }
+                val start = v.optString("start", "")
+                val end = v.optString("end", "")
+                val winOn = start.isNotEmpty() && end.isNotEmpty()
+                m[k] = AppLimit(
+                    min = v.optInt("min", 0),
+                    winOn = winOn,
+                    days = days,
+                    start = if (start.isNotEmpty()) start else "18:00",
+                    end = if (end.isNotEmpty()) end else "19:00"
+                )
+            } else {
+                m[k] = AppLimit(min = o.optInt(k, 0))
+            }
+        }
         return m
     }
-    fun setLimits(ctx: Context, childId: Int, limits: Map<String, Int>) {
+
+    fun setLimits(ctx: Context, childId: Int, limits: Map<String, AppLimit>) {
         val lim = JSONObject()
-        for ((k, v) in limits) lim.put(k, v)
+        for ((k, v) in limits) {
+            when {
+                v.winOn -> {
+                    val obj = JSONObject().put("win", 1).put("start", v.start).put("end", v.end)
+                    if (v.min > 0) obj.put("min", v.min)
+                    val arr = org.json.JSONArray()
+                    for (d in v.days.sorted()) arr.put(d)
+                    obj.put("days", arr)
+                    lim.put(k, obj)
+                }
+                v.min > 0 -> lim.put(k, v.min) // legacy compact form
+                // else: no limit -> omit
+            }
+        }
         request(ctx, "POST", "/parent/child/$childId/limits", JSONObject().put("limits", lim), auth = true)
     }
 

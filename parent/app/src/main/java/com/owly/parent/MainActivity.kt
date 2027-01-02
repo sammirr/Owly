@@ -838,7 +838,7 @@ fun AppsPane(c: Api.Child) {
     val scope = rememberCoroutineScope()
     var apps by remember(c.id) { mutableStateOf<List<Api.AppRec>>(emptyList()) }
     var blocked by remember(c.id) { mutableStateOf<Set<String>>(emptySet()) }
-    var limits by remember(c.id) { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var limits by remember(c.id) { mutableStateOf<Map<String, Api.AppLimit>>(emptyMap()) }
     var loading by remember(c.id) { mutableStateOf(true) }
     LaunchedEffect(c.id) {
         // Apps, blocked and limits load in separate try/catch blocks, so a failure
@@ -862,14 +862,23 @@ fun AppsPane(c: Api.Child) {
         }
     }
 
-    fun setLimit(app: Api.AppRec, minutes: Int) {
+    // Persist a changed AppLimit (daily minutes and/or time window), keeping the
+    // other field. A fully-empty limit is removed from the map.
+    fun saveLimit(app: Api.AppRec, updated: Api.AppLimit) {
         val prev = limits
-        val nm = limits.toMutableMap().apply { if (minutes > 0) put(app.pkg, minutes) else remove(app.pkg) }
+        val nm = limits.toMutableMap().apply {
+            if (updated.isEmpty) remove(app.pkg) else put(app.pkg, updated)
+        }
         limits = nm
         scope.launch {
             val ok = withContext(Dispatchers.IO) { try { Api.setLimits(ctx, c.id, nm); true } catch (e: Exception) { false } }
-            if (!ok) { limits = prev; Toast.makeText(ctx, "Limit yadda saxlanmadı — server?", Toast.LENGTH_SHORT).show() }
+            if (!ok) { limits = prev; Toast.makeText(ctx, "Yadda saxlanmadı — server?", Toast.LENGTH_SHORT).show() }
         }
+    }
+
+    fun setLimit(app: Api.AppRec, minutes: Int) {
+        val cur = limits[app.pkg] ?: Api.AppLimit()
+        saveLimit(app, cur.copy(min = minutes))
     }
 
     when {
@@ -885,7 +894,7 @@ fun AppsPane(c: Api.Child) {
                     Spacer(Modifier.weight(1f))
                     Text("${blockedApps.size}", color = Mut, fontSize = 12.sp)
                 }
-                blockedApps.forEach { app -> key(app.pkg) { AppRow(app, true, limits[app.pkg] ?: 0, { toggle(app, it) }, { setLimit(app, it) }) } }
+                blockedApps.forEach { app -> key(app.pkg) { AppRow(app, true, limits[app.pkg] ?: Api.AppLimit(), { toggle(app, it) }, { setLimit(app, it) }, { saveLimit(app, it) }) } }
                 Spacer(Modifier.height(8.dp))
             }
 
@@ -895,20 +904,23 @@ fun AppsPane(c: Api.Child) {
                 Text("${openApps.size}", color = Mut, fontSize = 12.sp)
             }
             if (openApps.isEmpty()) Text("Hamısı bloklanıb.", color = Mut, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
-            openApps.forEach { app -> key(app.pkg) { AppRow(app, false, limits[app.pkg] ?: 0, { toggle(app, it) }, { setLimit(app, it) }) } }
+            openApps.forEach { app -> key(app.pkg) { AppRow(app, false, limits[app.pkg] ?: Api.AppLimit(), { toggle(app, it) }, { setLimit(app, it) }, { saveLimit(app, it) }) } }
         }
     }
 }
 
 @Composable
-fun AppRow(app: Api.AppRec, isBlocked: Boolean, limitMin: Int, onToggle: (Boolean) -> Unit, onSetLimit: (Int) -> Unit) {
+fun AppRow(app: Api.AppRec, isBlocked: Boolean, limit: Api.AppLimit, onToggle: (Boolean) -> Unit, onSetLimit: (Int) -> Unit, onSaveLimit: (Api.AppLimit) -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
+    var schedOpen by remember { mutableStateOf(false) }
+    val limitMin = limit.min
     val limitLabel = when {
         limitMin <= 0 -> "Limit yox"
         limitMin % 60 == 0 -> "${limitMin / 60} saat"
         limitMin < 60 -> "$limitMin dəq"
         else -> "${limitMin / 60}s ${limitMin % 60}d"
     }
+    val winLabel = if (limit.winOn) "${limit.start}–${limit.end}" else "Cədvəl"
     Card(
         colors = CardDefaults.cardColors(containerColor = if (isBlocked) Color(0xFF1F1518) else CardC),
         shape = RoundedCornerShape(16.dp),
@@ -920,21 +932,36 @@ fun AppRow(app: Api.AppRec, isBlocked: Boolean, limitMin: Int, onToggle: (Boolea
             Column(Modifier.weight(1f)) {
                 Text(app.label, color = Txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(5.dp))
-                Box {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Daily-minute limit chip (dropdown)
+                    Box {
+                        Row(
+                            Modifier.clip(RoundedCornerShape(999.dp))
+                                .background(if (limitMin > 0) Color(0xFF123A33) else Card2)
+                                .clickable { menuOpen = true }.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Timer, null, tint = if (limitMin > 0) Accent else Mut, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(limitLabel, color = if (limitMin > 0) Accent else Mut, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(Color(0xFF17283A))) {
+                            listOf("Limitsiz" to 0, "30 dəqiqə" to 30, "1 saat" to 60, "2 saat" to 120, "3 saat" to 180).forEach { (lbl, m) ->
+                                DropdownMenuItem(text = { Text(lbl, color = if (m == limitMin) Accent else Txt) }, onClick = { menuOpen = false; onSetLimit(m) })
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(7.dp))
+                    // Time-window (days + hours) chip -> opens the schedule dialog
                     Row(
                         Modifier.clip(RoundedCornerShape(999.dp))
-                            .background(if (limitMin > 0) Color(0xFF123A33) else Card2)
-                            .clickable { menuOpen = true }.padding(horizontal = 9.dp, vertical = 4.dp),
+                            .background(if (limit.winOn) Color(0xFF123A33) else Card2)
+                            .clickable { schedOpen = true }.padding(horizontal = 9.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Timer, null, tint = if (limitMin > 0) Accent else Mut, modifier = Modifier.size(13.dp))
+                        Icon(Icons.Rounded.Schedule, null, tint = if (limit.winOn) Accent else Mut, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(limitLabel, color = if (limitMin > 0) Accent else Mut, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(Color(0xFF17283A))) {
-                        listOf("Limitsiz" to 0, "30 dəqiqə" to 30, "1 saat" to 60, "2 saat" to 120, "3 saat" to 180).forEach { (lbl, m) ->
-                            DropdownMenuItem(text = { Text(lbl, color = if (m == limitMin) Accent else Txt) }, onClick = { menuOpen = false; onSetLimit(m) })
-                        }
+                        Text(winLabel, color = if (limit.winOn) Accent else Mut, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -945,6 +972,86 @@ fun AppRow(app: Api.AppRec, isBlocked: Boolean, limitMin: Int, onToggle: (Boolea
                 colors = SwitchDefaults.colors(checkedTrackColor = RedC, checkedThumbColor = Color.White)
             )
         }
+    }
+    if (schedOpen) {
+        ScheduleDialog(app.label, limit, onDismiss = { schedOpen = false }, onSave = { onSaveLimit(it); schedOpen = false })
+    }
+}
+
+@Composable
+fun ScheduleDialog(appLabel: String, initial: Api.AppLimit, onDismiss: () -> Unit, onSave: (Api.AppLimit) -> Unit) {
+    val ctx = LocalContext.current
+    var winOn by remember { mutableStateOf(initial.winOn) }
+    var days by remember { mutableStateOf(initial.days) }
+    var start by remember { mutableStateOf(initial.start) }
+    var end by remember { mutableStateOf(initial.end) }
+    val dayNames = listOf("B.e", "Ç.a", "Ç", "C.a", "C", "Ş", "B")
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF13202E),
+        confirmButton = {
+            TextButton(onClick = { onSave(initial.copy(winOn = winOn, days = days, start = start, end = end)) }) {
+                Text("Yadda saxla", color = Accent, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Ləğv", color = Mut) } },
+        title = { Text("$appLabel — vaxt cədvəli", color = Txt, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Vaxt aralığı", color = Txt, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text("Yalnız seçilən gün və saatlarda açıq", color = Mut, fontSize = 11.sp)
+                    }
+                    Switch(checked = winOn, onCheckedChange = { winOn = it },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = Color.White))
+                }
+                if (winOn) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("GÜNLƏR", color = Mut, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        dayNames.forEachIndexed { i, nm ->
+                            val on = days.contains(i)
+                            Box(
+                                Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp))
+                                    .background(if (on) Accent else Card2)
+                                    .clickable { days = if (on) days - i else days + i },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(nm, color = if (on) Color(0xFF04120D) else Txt, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text("SAAT ARALIĞI", color = Mut, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TimeField("Açılış", start, { start = it }, Modifier.weight(1f), ctx)
+                        TimeField("Bağlanış", end, { end = it }, Modifier.weight(1f), ctx)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Gün seçilməsə: hər gün. Qalan vaxt tətbiq avtomatik bağlanır.", color = Mut, fontSize = 11.sp)
+                }
+            }
+        }
+    )
+}
+
+@Composable
+fun TimeField(cap: String, value: String, onChange: (String) -> Unit, modifier: Modifier, ctx: android.content.Context) {
+    Column(
+        modifier.clip(RoundedCornerShape(12.dp)).background(Card2).clickable {
+            val p = value.split(":")
+            val h = p.getOrNull(0)?.toIntOrNull() ?: 18
+            val m = p.getOrNull(1)?.toIntOrNull() ?: 0
+            android.app.TimePickerDialog(ctx, { _, hh, mm -> onChange(String.format("%02d:%02d", hh, mm)) }, h, m, true).show()
+        }.padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(cap, color = Mut, fontSize = 11.sp)
+        Spacer(Modifier.height(2.dp))
+        Text(value, color = Txt, fontSize = 24.sp, fontWeight = FontWeight.Bold)
     }
 }
 

@@ -55,6 +55,18 @@ class BlockerService : AccessibilityService() {
                     p.edit().putBoolean("pin_relock", false).putLong("protect_grace_until", 0L).apply()
                     if (protectOn()) requestPin()
                 }
+                // Periodic re-check so an app that is already open gets closed the
+                // moment its time window ends (or daily limit is hit), even when the
+                // app fires no UI events (idle game/video). Throttled to ~8s.
+                val fg = fgPkg
+                if (fg.isNotEmpty() && !fg.contains("launcher") && fg != "com.android.systemui") {
+                    val now = System.currentTimeMillis()
+                    if (now - lastLimitCheck > 8000) {
+                        lastLimitCheck = now
+                        if (outsideWindow(fg)) { fgPkg = ""; performGlobalAction(GLOBAL_ACTION_HOME); notifyWindow() }
+                        else if (overAppLimit(fg)) { fgPkg = ""; performGlobalAction(GLOBAL_ACTION_HOME); notifyLimit() }
+                    }
+                }
             } catch (e: Exception) {}
             handler.postDelayed(this, 1000)
         }
@@ -714,7 +726,8 @@ class BlockerService : AccessibilityService() {
             val now = System.currentTimeMillis()
             if (now - lastLimitCheck > 7000) {
                 lastLimitCheck = now
-                if (overAppLimit(fgPkg)) { fgPkg = ""; performGlobalAction(GLOBAL_ACTION_HOME); notifyLimit() }
+                if (outsideWindow(fgPkg)) { fgPkg = ""; performGlobalAction(GLOBAL_ACTION_HOME); notifyWindow() }
+                else if (overAppLimit(fgPkg)) { fgPkg = ""; performGlobalAction(GLOBAL_ACTION_HOME); notifyLimit() }
             }
         }
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
@@ -723,6 +736,14 @@ class BlockerService : AccessibilityService() {
         if (blockedSet().contains(pkg)) {
             performGlobalAction(GLOBAL_ACTION_HOME)
             notifyBlocked()
+            return
+        }
+        // Outside its allowed days/hours? Block before the daily-minute check so the
+        // child sees the right reason.
+        if (outsideWindow(pkg)) {
+            fgPkg = ""
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            notifyWindow()
             return
         }
         if (overAppLimit(pkg)) {
@@ -738,8 +759,62 @@ class BlockerService : AccessibilityService() {
     @Volatile private var lastLimitCheck = 0L
     private val limitUsageCache = HashMap<String, Pair<Long, Long>>() // pkg -> (checkedAt, baseMs)
 
+    /** Raw limit value for a package: a JSONObject (schedule), an Int (legacy
+     *  daily minutes), or null if none. */
+    private fun limitVal(pkg: String): Any? = try {
+        org.json.JSONObject(prefs().getString("app_limits", "{}") ?: "{}").opt(pkg)
+    } catch (e: Exception) { null }
+
+    /** Daily-minute cap for a package (0 = none). Reads both the legacy integer
+     *  form and the "min" field of the schedule object. */
+    private fun limitMinutes(pkg: String): Int = when (val v = limitVal(pkg)) {
+        is org.json.JSONObject -> v.optInt("min", 0)
+        is Number -> v.toInt()
+        else -> 0
+    }
+
+    private fun hmToMin(s: String): Int? {
+        val p = s.split(":"); if (p.size != 2) return null
+        val h = p[0].toIntOrNull() ?: return null
+        val m = p[1].toIntOrNull() ?: return null
+        if (h !in 0..23 || m !in 0..59) return null
+        return h * 60 + m
+    }
+
+    /**
+     * True when the app has a time window configured (days + start/end) and the
+     * current day/time is OUTSIDE it, so it must be blocked. Days are 0=Mon..6=Sun;
+     * an empty/absent day list means every day. Handles overnight windows
+     * (end <= start, e.g. 22:00–06:00).
+     */
+    private fun outsideWindow(pkg: String): Boolean {
+        val v = limitVal(pkg) as? org.json.JSONObject ?: return false
+        val start = v.optString("start", ""); val end = v.optString("end", "")
+        if (start.isEmpty() || end.isEmpty()) return false
+        val s = hmToMin(start) ?: return false
+        val e = hmToMin(end) ?: return false
+        if (s == e) return false // degenerate window -> treat as no restriction
+        val cal = java.util.Calendar.getInstance()
+        val nowMin = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+        val todayIdx = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7 // 0=Mon..6=Sun
+        val ydayIdx = (todayIdx + 6) % 7
+        val days = v.optJSONArray("days")
+        fun dayOn(i: Int): Boolean {
+            if (days == null || days.length() == 0) return true
+            for (j in 0 until days.length()) if (days.optInt(j, -1) == i) return true
+            return false
+        }
+        val inWin = if (e > s) {
+            dayOn(todayIdx) && nowMin >= s && nowMin < e
+        } else {
+            // overnight window: the allowed span wraps midnight
+            (dayOn(todayIdx) && nowMin >= s) || (dayOn(ydayIdx) && nowMin < e)
+        }
+        return !inWin
+    }
+
     private fun overAppLimit(pkg: String): Boolean {
-        val limitMin = try { org.json.JSONObject(prefs().getString("app_limits", "{}") ?: "{}").optInt(pkg, 0) } catch (e: Exception) { 0 }
+        val limitMin = limitMinutes(pkg)
         if (limitMin <= 0) return false
         val now = System.currentTimeMillis()
         val cached = limitUsageCache[pkg]
@@ -773,6 +848,22 @@ class BlockerService : AccessibilityService() {
                 .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
                 .setContentTitle("Owly C 🦉")
                 .setContentText("Bu tətbiqin günlük vaxtı bitdi ⏰")
+                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true).setTimeoutAfter(5000).build()
+            nm.notify(7002, n)
+        } catch (e: Exception) {}
+    }
+
+    private fun notifyWindow() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                nm.createNotificationChannel(NotificationChannel("owly_block", "Bloklama", NotificationManager.IMPORTANCE_HIGH))
+            }
+            val n = androidx.core.app.NotificationCompat.Builder(this, "owly_block")
+                .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+                .setContentTitle("Owly C 🦉")
+                .setContentText("Bu tətbiq indi bağlıdır ⏰ (vaxt cədvəli)")
                 .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true).setTimeoutAfter(5000).build()
             nm.notify(7002, n)
