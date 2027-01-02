@@ -71,6 +71,15 @@ object ChildApi {
         post(ctx, path, JSONObject().put("device_token", token).put("items", items))
     }
 
+    fun sendStatus(ctx: Context, status: JSONObject) {
+        val token = deviceToken(ctx) ?: return
+        post(ctx, "/child/status", JSONObject()
+            .put("device_token", token)
+            .put("battery", status.optInt("battery", -1))
+            .put("charging", status.optBoolean("charging", false))
+            .put("wifi", status.optString("wifi", "")))
+    }
+
     fun sendApps(ctx: Context, items: JSONArray) {
         val token = deviceToken(ctx) ?: return
         post(ctx, "/child/apps", JSONObject().put("device_token", token).put("apps", items))

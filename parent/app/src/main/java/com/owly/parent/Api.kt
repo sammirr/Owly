@@ -28,7 +28,9 @@ object Api {
     data class Child(
         val id: Int, val name: String, val lastSeen: Long,
         val lat: Double?, val lng: Double?, val locTs: Long?,
-        val locked: Boolean = false
+        val locked: Boolean = false,
+        val battery: Int = -1, val charging: Boolean = false,
+        val wifi: String = "", val statusTs: Long = 0
     )
 
     data class ApiException(val msgText: String, val code: Int = 0) : Exception(msgText)
@@ -121,7 +123,9 @@ object Api {
                     if (c.isNull("last_lat")) null else c.getDouble("last_lat"),
                     if (c.isNull("last_lng")) null else c.getDouble("last_lng"),
                     if (c.isNull("last_loc_ts")) null else c.getLong("last_loc_ts"),
-                    c.optInt("locked", 0) == 1
+                    c.optInt("locked", 0) == 1,
+                    c.optInt("battery", -1), c.optInt("charging", 0) == 1,
+                    c.optString("wifi", ""), c.optLong("status_ts", 0)
                 )
             )
         }

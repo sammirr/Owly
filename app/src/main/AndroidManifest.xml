@@ -39,6 +39,8 @@
     <!-- Lets the PIN lock reliably appear from the background over other apps. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Reads the current Wi-Fi network name (SSID) for the parent's device-status view. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
     <application
         android:name=".OwlyApp"

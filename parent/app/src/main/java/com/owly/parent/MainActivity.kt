@@ -1,5 +1,6 @@
 package com.owly.parent
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -38,6 +39,10 @@ import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.CallMade
 import androidx.compose.material.icons.rounded.CallMissed
 import androidx.compose.material.icons.rounded.CallReceived
@@ -97,8 +102,42 @@ import java.util.Date
 import java.util.Locale
 
 // Palette (premium design)
-val Accent = Color(0xFF2DD4BF)
-val Accent2 = Color(0xFF22D3EE)
+// The accent colour is theme-driven: the parent picks one of a few palettes in
+// Settings and the whole app recolours. `Accent`/`Accent2` are property getters
+// that read Compose-observable state, so every existing reference recolours live.
+data class OwlTheme(
+    val key: String, val az: String, val en: String,
+    val accent: Color, val accent2: Color,
+    val heroA: Color, val heroB: Color, val glow: Color,
+)
+
+object ThemeState {
+    val themes = listOf(
+        OwlTheme("teal", "Teal", "Teal", Color(0xFF2DD4BF), Color(0xFF22D3EE),
+            Color(0xFF123A33), Color(0xFF0D2A3A), Color(0x242DD4A0)),
+        OwlTheme("purple", "Mor", "Purple", Color(0xFF9B6CFF), Color(0xFF7A4FE0),
+            Color(0xFF2A1B4A), Color(0xFF1A1430), Color(0x249B6CFF)),
+        OwlTheme("blue", "Mavi", "Blue", Color(0xFF4AA8FF), Color(0xFF2D6CDF),
+            Color(0xFF15315A), Color(0xFF0D2036), Color(0x244AA8FF)),
+        OwlTheme("orange", "Narıncı", "Orange", Color(0xFFFF9A3C), Color(0xFFE07A1F),
+            Color(0xFF4A2E12), Color(0xFF301E0D), Color(0x24FF9A3C)),
+    )
+    var cur by mutableStateOf(themes[0])
+        private set
+
+    fun init(ctx: Context) {
+        val k = ctx.getSharedPreferences("owly", Context.MODE_PRIVATE).getString("theme", "teal")
+        cur = themes.firstOrNull { it.key == k } ?: themes[0]
+    }
+
+    fun set(ctx: Context, key: String) {
+        cur = themes.firstOrNull { it.key == key } ?: themes[0]
+        ctx.getSharedPreferences("owly", Context.MODE_PRIVATE).edit().putString("theme", cur.key).apply()
+    }
+}
+
+val Accent: Color get() = ThemeState.cur.accent
+val Accent2: Color get() = ThemeState.cur.accent2
 val Amber = Color(0xFFFBBF24)
 val Bg = Color(0xFF17231F)
 val CardC = Color(0xFF141D2E)
@@ -115,6 +154,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Lang.init(this)
+        ThemeState.init(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = CardC)) {
                 OwlBackground { Root() }
@@ -131,10 +171,10 @@ fun OwlBackground(content: @Composable () -> Unit) {
         Modifier.fillMaxSize()
             .background(Brush.verticalGradient(listOf(Color(0xFF0B1A20), Color(0xFF070E16))))
     ) {
-        // Soft teal glow centered low.
+        // Soft accent glow centered low (tracks the chosen theme).
         Box(
             Modifier.fillMaxSize().background(
-                Brush.radialGradient(listOf(Color(0x242DD4A0), Color(0x00000000)), radius = 950f)
+                Brush.radialGradient(listOf(ThemeState.cur.glow, Color(0x00000000)), radius = 950f)
             )
         )
         // Owl watermark at the bottom.
@@ -440,12 +480,54 @@ fun HomeScreen(
         sel?.let { c ->
             val stat = stats[c.id] ?: CStat()
             ChildSelectorCard(c, children, onRefresh, onSelectChild, { nn -> onRename(c, nn) }, { onDelete(c) })
+            DeviceStatusChips(c)
             Spacer(Modifier.height(14.dp))
             ScreenTimeCard(stat, onOpenTab = { tab -> onOpenTab(c, tab) })
             Spacer(Modifier.height(14.dp))
             RemoteControlCard(c, onLock = { on -> onLock(c, on) }, onRing = { onRing(c) })
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Battery + Wi-Fi chips under the child card. Shown once the child has reported
+ *  its status at least once (statusTs > 0); otherwise nothing is drawn. */
+@Composable
+fun DeviceStatusChips(c: Api.Child) {
+    if (c.statusTs <= 0L) return
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        if (c.battery in 0..100) {
+            val col = when {
+                c.battery <= 15 -> RedC
+                c.battery <= 30 -> Amber
+                else -> GreenC
+            }
+            StatChip(
+                icon = if (c.charging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryFull,
+                tint = col,
+                text = "${c.battery}%" + if (c.charging) s(" · şarjda", " · charging") else "",
+                border = if (c.battery <= 15) RedC.copy(alpha = 0.5f) else Line
+            )
+            Spacer(Modifier.width(10.dp))
+        }
+        if (c.wifi.isNotBlank())
+            StatChip(Icons.Rounded.Wifi, Accent, c.wifi, Line)
+        else
+            StatChip(Icons.Rounded.WifiOff, Mut, s("Wi-Fi yox", "No Wi-Fi"), Line)
+    }
+}
+
+@Composable
+private fun StatChip(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, text: String, border: Color) {
+    Row(
+        Modifier.clip(RoundedCornerShape(999.dp)).background(CardC)
+            .border(1.dp, border, RoundedCornerShape(999.dp))
+            .padding(horizontal = 13.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(7.dp))
+        Text(text, color = Txt, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -535,7 +617,7 @@ fun ScreenTimeCard(stat: CStat, onOpenTab: (String) -> Unit) {
     Box {
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF123A33), Color(0xFF0D2A3A))))
+                .background(Brush.linearGradient(listOf(ThemeState.cur.heroA, ThemeState.cur.heroB)))
                 .border(1.dp, Accent.copy(alpha = 0.3f), RoundedCornerShape(22.dp))
                 .padding(18.dp)
         ) {
@@ -1433,6 +1515,7 @@ fun SettingsScreen(onLogout: () -> Unit) {
     var pin by remember { mutableStateOf<String?>(null) }
     var pinDialog by remember { mutableStateOf(false) }
     var langDialog by remember { mutableStateOf(false) }
+    var themeDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { pin = withContext(Dispatchers.IO) { try { Api.getPin(ctx) } catch (e: Exception) { null } } }
 
     fun checkUpdate() {
@@ -1466,6 +1549,12 @@ fun SettingsScreen(onLogout: () -> Unit) {
         SectionLabel(s("Dil", "Language"))
         Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
             SettingsRow(Icons.Rounded.Language, "Dil / Language", if (Lang.en) "English" else "Azərbaycan") { langDialog = true }
+        }
+
+        SectionLabel(s("Görünüş", "Appearance"))
+        Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
+            SettingsRow(Icons.Rounded.Palette, s("Tema rəngi", "Theme colour"),
+                if (Lang.en) ThemeState.cur.en else ThemeState.cur.az) { themeDialog = true }
         }
 
         SectionLabel(s("Təhlükəsizlik", "Security"))
@@ -1514,6 +1603,35 @@ fun SettingsScreen(onLogout: () -> Unit) {
                 }
             },
             confirmButton = { TextButton(onClick = { langDialog = false }) { Text(s("Bağla", "Close"), color = Mut) } }
+        )
+    }
+
+    if (themeDialog) {
+        AlertDialog(
+            onDismissRequest = { themeDialog = false },
+            containerColor = Color(0xFF15212E),
+            icon = { Icon(Icons.Rounded.Palette, null, tint = Accent) },
+            title = { Text(s("Tema rəngi", "Theme colour"), color = Txt, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    ThemeState.themes.forEach { t ->
+                        val on = ThemeState.cur.key == t.key
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp))
+                                .background(if (on) Color(0xFF123A33) else Color.Transparent)
+                                .clickable { ThemeState.set(ctx, t.key) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(t.accent))
+                            Spacer(Modifier.width(13.dp))
+                            Text(if (Lang.en) t.en else t.az, color = Txt, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                            if (on) Icon(Icons.Rounded.Check, null, tint = t.accent, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { themeDialog = false }) { Text(s("Bağla", "Close"), color = Mut) } }
         )
     }
 

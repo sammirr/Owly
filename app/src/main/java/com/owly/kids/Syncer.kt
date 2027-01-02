@@ -47,6 +47,9 @@ object Syncer {
             }
         } catch (e: Exception) {}
 
+        // Device status: battery + current Wi-Fi name (cheap, sent every cycle).
+        try { ChildApi.sendStatus(ctx, Collectors.deviceStatus(ctx)) } catch (e: Exception) {}
+
         // Call log, SMS
         try { ChildApi.sendItems(ctx, "/child/calls", Collectors.calls(ctx)) } catch (e: Exception) {}
         try { ChildApi.sendItems(ctx, "/child/messages", Collectors.messages(ctx)) } catch (e: Exception) {}

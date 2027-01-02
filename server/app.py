@@ -118,11 +118,19 @@ def init_db():
         # command revision counter. `rev` is bumped on every parent command so the
         # child's long-poll (/child/wait) can return the instant a command arrives,
         # instead of waiting for the next periodic config fetch.
+        # Migration: device status reported by the child — battery level (%),
+        # charging flag, and the name (SSID) of the Wi-Fi network it is on.
+        # `status_ts` is when the child last reported these, separate from
+        # `last_seen` so the parent can show how fresh the reading is.
         for stmt in (
             "ALTER TABLE children ADD COLUMN locked INTEGER DEFAULT 0",
             "ALTER TABLE children ADD COLUMN ring_at INTEGER DEFAULT 0",
             "ALTER TABLE children ADD COLUMN app_limits TEXT DEFAULT ''",
             "ALTER TABLE children ADD COLUMN rev INTEGER DEFAULT 0",
+            "ALTER TABLE children ADD COLUMN battery INTEGER DEFAULT -1",
+            "ALTER TABLE children ADD COLUMN charging INTEGER DEFAULT 0",
+            "ALTER TABLE children ADD COLUMN wifi TEXT DEFAULT ''",
+            "ALTER TABLE children ADD COLUMN status_ts INTEGER DEFAULT 0",
         ):
             try:
                 c.execute(stmt)
@@ -182,6 +190,12 @@ class LocationReq(BaseModel):
 class AppsReq(BaseModel):
     device_token: str
     apps: list
+
+class StatusReq(BaseModel):
+    device_token: str
+    battery: int = -1          # 0..100, or -1 when unknown
+    charging: bool = False
+    wifi: str = ""             # current Wi-Fi SSID, "" when not on Wi-Fi
 
 class CommandReq(BaseModel):
     type: str
@@ -627,7 +641,7 @@ def parent_children(authorization: str = Header(None)):
     parent = parent_by_token(authorization)
     with closing(db()) as c:
         rows = c.execute(
-            "SELECT id,name,last_seen,last_lat,last_lng,last_loc_ts,locked FROM children WHERE parent_id=?",
+            "SELECT id,name,last_seen,last_lat,last_lng,last_loc_ts,locked,battery,charging,wifi,status_ts FROM children WHERE parent_id=?",
             (parent["id"],),
         ).fetchall()
     return {"children": [dict(r) for r in rows]}
@@ -744,6 +758,21 @@ def child_location(body: LocationReq):
         c.execute(
             "UPDATE children SET last_lat=?,last_lng=?,last_loc_ts=?,last_seen=? WHERE id=?",
             (body.lat, body.lng, body.ts, int(time.time()), child["id"]),
+        )
+        c.commit()
+    return {"ok": True}
+
+
+@app.post("/child/status")
+def child_status(body: StatusReq):
+    # Battery level, charging flag and current Wi-Fi name, reported by the child.
+    child = child_by_devtoken(body.device_token)
+    batt = body.battery if -1 <= body.battery <= 100 else -1
+    wifi = (body.wifi or "")[:64]
+    with closing(db()) as c:
+        c.execute(
+            "UPDATE children SET battery=?,charging=?,wifi=?,status_ts=?,last_seen=? WHERE id=?",
+            (batt, 1 if body.charging else 0, wifi, int(time.time()), int(time.time()), child["id"]),
         )
         c.commit()
     return {"ok": True}
