@@ -1300,17 +1300,6 @@ fun SettingsScreen(onLogout: () -> Unit) {
             Text("v${BuildConfig.VERSION_NAME}", color = Mut, fontSize = 12.sp)
         }
 
-        SectionLabel("Cihazlar")
-        Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
-            Column {
-                SettingsRow(Icons.Rounded.Person, "Cihazları idarə et", "əlavə et, ad dəyiş, ayır") { Toast.makeText(ctx, "Cihazları Owly səhifəsindən idarə et", Toast.LENGTH_SHORT).show() }
-                HorizontalDivider(color = Line)
-                SettingsRow(Icons.Rounded.Security, "Təhlükəsiz zonalar", "ev · məktəb") { Toast.makeText(ctx, "Tezliklə", Toast.LENGTH_SHORT).show() }
-                HorizontalDivider(color = Line)
-                SettingsRow(Icons.Rounded.Schedule, "Vaxt cədvəli", "məktəb, yuxu rejimi") { Toast.makeText(ctx, "Tezliklə", Toast.LENGTH_SHORT).show() }
-            }
-        }
-
         SectionLabel("Təhlükəsizlik")
         Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
             SettingsRow(
@@ -1323,11 +1312,7 @@ fun SettingsScreen(onLogout: () -> Unit) {
 
         SectionLabel("Tətbiq")
         Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
-            Column {
-                SettingsRow(Icons.Rounded.Notifications, "Bildirişlər", "") { Toast.makeText(ctx, "Tezliklə", Toast.LENGTH_SHORT).show() }
-                HorizontalDivider(color = Line)
-                SettingsRow(Icons.Rounded.Refresh, "Yeniləmələri yoxla", updStatus ?: "Owly P v${BuildConfig.VERSION_NAME}") { checkUpdate() }
-            }
+            SettingsRow(Icons.Rounded.Refresh, "Yeniləmələri yoxla", updStatus ?: "Owly P v${BuildConfig.VERSION_NAME}") { checkUpdate() }
         }
 
         Spacer(Modifier.height(4.dp))
