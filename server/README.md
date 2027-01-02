@@ -1,40 +1,40 @@
 # Owly backend
 
-Valideyn nəzarəti üçün əlaqə qatı — hesab + pairing kodu + məlumat sinxronizasiyası
-+ canlı əmr kanalı (WebSocket). Python + FastAPI + SQLite. Xarici baza lazım deyil.
+Parental-control link layer — account + pairing code + data sync
++ live command channel (WebSocket). Python + FastAPI + SQLite. No external database needed.
 
-keyubu VPS-də port2port relay-indən (443) və stat səhifəsindən (8443) ayrı portda işləyir.
+On the cloud VPS it runs on a separate port from the port2port relay (443) and the stats page (8443).
 
-## Serverdə quraşdırmaq
+## Install on the server
 
-Serverə SSH ilə gir, sonra:
+SSH into the server, then:
 
 ```bash
 cd /opt
-git clone https://github.com/sammirr/Owly.git owly-src   # ilk dəfə
-# (sonrakı yeniləmələr üçün:  cd /opt/owly-src && git pull)
+git clone https://github.com/sammirr/Owly.git owly-src   # first time
+# (for later updates:  cd /opt/owly-src && git pull)
 cd owly-src/server
 sudo bash deploy.sh
 ```
 
-Bu, backend-i `http://<SERVER-IP>:8700` ünvanında systemd servis kimi işə salır
-(`owly-backend`). Yoxlamaq:
+This runs the backend as a systemd service (`owly-backend`) at `http://<SERVER-IP>:8700`.
+Check it:
 
 ```bash
 curl http://127.0.0.1:8700/health
 # {"ok":true,"service":"owly-backend"}
 ```
 
-Faydalı əmrlər:
+Useful commands:
 ```bash
-systemctl status owly-backend      # vəziyyət
-journalctl -u owly-backend -f      # canlı loglar
-systemctl restart owly-backend     # yenidən başlat
+systemctl status owly-backend      # status
+journalctl -u owly-backend -f      # live logs
+systemctl restart owly-backend     # restart
 ```
 
-## API (qısa)
+## API (short)
 
-Valideyn:
+Parent:
 - `POST /parent/register` {username,password} → {token}
 - `POST /parent/login` {username,password} → {token}
 - `POST /parent/pair/new`  (header: Authorization: <token>) → {code}
@@ -43,16 +43,17 @@ Valideyn:
 - `GET  /parent/child/{id}/apps`
 - `POST /parent/child/{id}/command` {type,payload}
 
-Uşaq cihazı:
+Child device:
 - `POST /child/bind` {code,device_name} → {child_id,device_token}
 - `POST /child/usage` {device_token,date,total_ms,apps}
 - `POST /child/location` {device_token,lat,lng,ts}
 - `POST /child/apps` {device_token,apps}
-- `GET  /child/commands?device_token=...`  (ehtiyat yol)
-- `WS   /child/ws?token=<device_token>`  (canlı əmrlər)
+- `GET  /child/commands?device_token=...`  (fallback path)
+- `WS   /child/ws?token=<device_token>`  (live commands)
 
-## Sonrakı addım: HTTPS (vacib)
+## Next step: HTTPS (important)
 
-İlk test üçün `http://IP:8700` kifayətdir. Amma uşağın yeri kimi həssas məlumat
-daşındığı üçün real istifadədən əvvəl **HTTPS** qurulmalıdır — `owly.nxy.io`
-subdomeni + Let's Encrypt sertifikatı. Bunu Claude növbəti addımda göstərəcək.
+`http://IP:8700` is fine for a first test. But because sensitive data such as the
+child's location is transmitted, **HTTPS** must be set up before real use — an
+`owly.nxy.io` subdomain + a Let's Encrypt certificate. Claude will walk through
+this in a later step.

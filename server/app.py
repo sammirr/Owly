@@ -139,21 +139,21 @@ def hash_pw(password: str, salt: str) -> str:
 
 def parent_by_token(token: Optional[str]) -> sqlite3.Row:
     if not token:
-        raise HTTPException(401, "token yoxdur")
+        raise HTTPException(401, "missing token")
     with closing(db()) as c:
         row = c.execute("SELECT * FROM parents WHERE token=?", (token,)).fetchone()
     if not row:
-        raise HTTPException(401, "token yanlışdır")
+        raise HTTPException(401, "invalid token")
     return row
 
 
 def child_by_devtoken(token: Optional[str]) -> sqlite3.Row:
     if not token:
-        raise HTTPException(401, "device token yoxdur")
+        raise HTTPException(401, "missing device token")
     with closing(db()) as c:
         row = c.execute("SELECT * FROM children WHERE device_token=?", (token,)).fetchone()
     if not row:
-        raise HTTPException(401, "device token yanlışdır")
+        raise HTTPException(401, "invalid device token")
     return row
 
 
@@ -338,7 +338,7 @@ def parent_register(body: ParentAuth):
     token = secrets.token_hex(24)
     with closing(db()) as c:
         if c.execute("SELECT 1 FROM parents WHERE username=?", (body.username,)).fetchone():
-            raise HTTPException(409, "bu istifadəçi adı artıq var")
+            raise HTTPException(409, "username already exists")
         c.execute(
             "INSERT INTO parents(username,salt,pass_hash,token) VALUES(?,?,?,?)",
             (body.username, salt, hash_pw(body.password, salt), token),
@@ -352,7 +352,7 @@ def parent_login(body: ParentAuth):
     with closing(db()) as c:
         row = c.execute("SELECT * FROM parents WHERE username=?", (body.username,)).fetchone()
     if not row or row["pass_hash"] != hash_pw(body.password, row["salt"]):
-        raise HTTPException(401, "istifadəçi adı və ya şifrə yanlışdır")
+        raise HTTPException(401, "wrong username or password")
     return {"token": row["token"]}
 
 
@@ -639,7 +639,7 @@ def _owned_child(parent_id: int, child_id: int) -> sqlite3.Row:
             "SELECT * FROM children WHERE id=? AND parent_id=?", (child_id, parent_id)
         ).fetchone()
     if not row:
-        raise HTTPException(404, "uşaq tapılmadı")
+        raise HTTPException(404, "child not found")
     return row
 
 
@@ -712,7 +712,7 @@ def child_bind(body: BindReq):
         row = c.execute("SELECT * FROM pair_codes WHERE code=?", (body.code,)).fetchone()
         # expires==0 means permanent; a positive value in the past means expired
         if not row or (row["expires"] != 0 and row["expires"] < now):
-            raise HTTPException(400, "kod yanlışdır")
+            raise HTTPException(400, "invalid code")
         device_token = secrets.token_hex(24)
         cur = c.execute(
             "INSERT INTO children(parent_id,name,device_token,last_seen) VALUES(?,?,?,?)",
@@ -800,7 +800,7 @@ def parent_feed_delete(child_id: int, kind: str, body: KeysReq, authorization: s
     parent = parent_by_token(authorization)
     _owned_child(parent["id"], child_id)
     if kind not in FEED_KINDS:
-        raise HTTPException(400, "kind yanlışdır")
+        raise HTTPException(400, "invalid kind")
     _feed_delete(child_id, kind, body.keys)
     return {"ok": True}
 
@@ -811,7 +811,7 @@ def parent_feed_clear(child_id: int, kind: str, authorization: str = Header(None
     parent = parent_by_token(authorization)
     _owned_child(parent["id"], child_id)
     if kind not in FEED_KINDS:
-        raise HTTPException(400, "kind yanlışdır")
+        raise HTTPException(400, "invalid kind")
     _feed_clear(child_id, kind)
     return {"ok": True}
 
