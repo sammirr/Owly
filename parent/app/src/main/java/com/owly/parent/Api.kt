@@ -216,15 +216,15 @@ object Api {
         return out
     }
 
-    data class CallRec(val name: String, val number: String, val type: String, val duration: Long, val ts: Long)
-    data class MsgRec(val number: String, val snippet: String, val type: String, val ts: Long)
+    data class CallRec(val name: String, val number: String, val type: String, val duration: Long, val ts: Long, val key: String = "")
+    data class MsgRec(val number: String, val snippet: String, val type: String, val ts: Long, val key: String = "")
     data class AppRec(val label: String, val pkg: String, val icon: String = "")
 
     fun calls(ctx: Context, childId: Int): List<CallRec> {
         val arr = JSONObject(request(ctx, "GET", "/parent/child/$childId/calls", auth = true)).optJSONArray("calls") ?: JSONArray()
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
-            CallRec(o.optString("name", ""), o.optString("number", ""), o.optString("type", "other"), o.optLong("duration", 0), o.optLong("ts", 0))
+            CallRec(o.optString("name", ""), o.optString("number", ""), o.optString("type", "other"), o.optLong("duration", 0), o.optLong("ts", 0), o.optString("key", ""))
         }
     }
 
@@ -232,18 +232,30 @@ object Api {
         val arr = JSONObject(request(ctx, "GET", "/parent/child/$childId/messages", auth = true)).optJSONArray("messages") ?: JSONArray()
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
-            MsgRec(o.optString("number", ""), o.optString("snippet", ""), o.optString("type", "in"), o.optLong("ts", 0))
+            MsgRec(o.optString("number", ""), o.optString("snippet", ""), o.optString("type", "in"), o.optLong("ts", 0), o.optString("key", ""))
         }
     }
 
-    data class NotifRec(val pkg: String, val app: String, val title: String, val text: String, val ts: Long)
+    data class NotifRec(val pkg: String, val app: String, val title: String, val text: String, val ts: Long, val key: String = "")
     fun notifications(ctx: Context, childId: Int): List<NotifRec> {
         val arr = JSONObject(request(ctx, "GET", "/parent/child/$childId/notifications", auth = true)).optJSONArray("notifications") ?: JSONArray()
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             NotifRec(o.optString("pkg", ""), o.optString("app", "?"),
-                o.optString("title", ""), o.optString("text", ""), o.optLong("ts", 0))
+                o.optString("title", ""), o.optString("text", ""), o.optLong("ts", 0), o.optString("key", ""))
         }
+    }
+
+    /** Delete selected feed items (kind = "calls" | "messages" | "notifications")
+     *  by their keys. Server-side only; does not touch the child device. */
+    fun feedDelete(ctx: Context, childId: Int, kind: String, keys: List<String>) {
+        val arr = JSONArray(); for (k in keys) arr.put(k)
+        request(ctx, "POST", "/parent/child/$childId/feed/$kind/delete", JSONObject().put("keys", arr), auth = true)
+    }
+
+    /** Clear a whole feed. Items at/older than now won't return on the next sync. */
+    fun feedClear(ctx: Context, childId: Int, kind: String) {
+        request(ctx, "POST", "/parent/child/$childId/feed/$kind/clear", JSONObject(), auth = true)
     }
 
     fun apps(ctx: Context, childId: Int): List<AppRec> {

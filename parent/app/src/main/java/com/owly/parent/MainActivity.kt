@@ -41,6 +41,8 @@ import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Home
@@ -1094,8 +1096,11 @@ fun AppIcon(b64: String, label: String) {
 @Composable
 fun CallsPane(c: Api.Child) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var calls by remember(c.id) { mutableStateOf<List<Api.CallRec>>(emptyList()) }
     var loading by remember(c.id) { mutableStateOf(true) }
+    var selMode by remember(c.id) { mutableStateOf(false) }
+    var selected by remember(c.id) { mutableStateOf<Set<String>>(emptySet()) }
     LaunchedEffect(c.id) {
         calls = withContext(Dispatchers.IO) { try { Api.calls(ctx, c.id) } catch (e: Exception) { emptyList() } }
         loading = false
@@ -1103,22 +1108,41 @@ fun CallsPane(c: Api.Child) {
     when {
         loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
         calls.isEmpty() -> InfoCard("Hələ zəng siyahısı gəlməyib. Cihazda zəng jurnalı icazəsi verilməlidir.")
-        else -> calls.forEach { call ->
-            val (icon, color, label) = when (call.type) {
-                "in" -> Triple(Icons.Rounded.CallReceived, GreenC, "Gələn")
-                "out" -> Triple(Icons.Rounded.CallMade, Accent2, "Gedən")
-                "missed" -> Triple(Icons.Rounded.CallMissed, RedC, "Buraxılmış")
-                else -> Triple(Icons.Rounded.Phone, Mut, "Zəng")
-            }
-            Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon, label, tint = color, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(if (call.name.isNotBlank()) call.name else call.number, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text("$label · ${call.duration}s", color = Mut, fontSize = 12.sp)
+        else -> {
+            FeedToolbar(calls.size, selMode, selected.size,
+                onEnter = { selMode = true }, onCancel = { selMode = false; selected = emptySet() },
+                onDeleteSel = {
+                    val keys = selected.toList(); calls = calls.filter { it.key !in selected }
+                    selected = emptySet(); selMode = false
+                    scope.launch { withContext(Dispatchers.IO) { try { Api.feedDelete(ctx, c.id, "calls", keys) } catch (e: Exception) {} } }
+                },
+                onClearAll = {
+                    calls = emptyList(); selected = emptySet(); selMode = false
+                    scope.launch { withContext(Dispatchers.IO) { try { Api.feedClear(ctx, c.id, "calls") } catch (e: Exception) {} } }
+                })
+            calls.forEach { call ->
+                val (icon, color, label) = when (call.type) {
+                    "in" -> Triple(Icons.Rounded.CallReceived, GreenC, "Gələn")
+                    "out" -> Triple(Icons.Rounded.CallMade, Accent2, "Gedən")
+                    "missed" -> Triple(Icons.Rounded.CallMissed, RedC, "Buraxılmış")
+                    else -> Triple(Icons.Rounded.Phone, Mut, "Zəng")
+                }
+                val isSel = selected.contains(call.key)
+                Card(colors = CardDefaults.cardColors(containerColor = if (isSel) Color(0xFF123A33) else CardC), shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.padding(bottom = 10.dp).fillMaxWidth()
+                        .clickable(enabled = selMode && call.key.isNotEmpty()) {
+                            selected = if (isSel) selected - call.key else selected + call.key
+                        }) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (selMode) { SelDot(isSel); Spacer(Modifier.width(12.dp)) }
+                        Icon(icon, label, tint = color, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(if (call.name.isNotBlank()) call.name else call.number, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text("$label · ${call.duration}s", color = Mut, fontSize = 12.sp)
+                        }
+                        Text(tfmt(call.ts), color = Mut, fontSize = 11.sp)
                     }
-                    Text(tfmt(call.ts), color = Mut, fontSize = 11.sp)
                 }
             }
         }
@@ -1130,9 +1154,13 @@ fun NotifPane(c: Api.Child) {
     val ctx = LocalContext.current
     var items by remember(c.id) { mutableStateOf<List<Api.NotifRec>>(emptyList()) }
     var loading by remember(c.id) { mutableStateOf(true) }
-    // Notifications stream in over time, so refresh while the pane is open.
-    LaunchedEffect(c.id) {
-        while (true) {
+    val scope = rememberCoroutineScope()
+    var selMode by remember(c.id) { mutableStateOf(false) }
+    var selected by remember(c.id) { mutableStateOf<Set<String>>(emptySet()) }
+    // Notifications stream in over time, so refresh while the pane is open —
+    // but pause refreshing during selection so the list doesn't shift under the user.
+    LaunchedEffect(c.id, selMode) {
+        while (!selMode) {
             val r = withContext(Dispatchers.IO) { try { Api.notifications(ctx, c.id) } catch (e: Exception) { null } }
             if (r != null) items = r
             loading = false
@@ -1142,21 +1170,40 @@ fun NotifPane(c: Api.Child) {
     when {
         loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
         items.isEmpty() -> InfoCard("Hələ bildiriş gəlməyib. Cihazda \"Bildiriş icazəsi\" verilməlidir (İcazələr və qoruma).")
-        else -> items.forEach { nrec ->
-            Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.Top) {
-                    Icon(Icons.Rounded.ChatBubbleOutline, null, tint = Accent2, modifier = Modifier.size(22.dp).padding(top = 2.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(nrec.app, color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                            Spacer(Modifier.weight(1f))
-                            Text(tfmt(nrec.ts), color = Mut, fontSize = 11.sp)
+        else -> {
+            FeedToolbar(items.size, selMode, selected.size,
+                onEnter = { selMode = true }, onCancel = { selMode = false; selected = emptySet() },
+                onDeleteSel = {
+                    val keys = selected.toList(); items = items.filter { it.key !in selected }
+                    selected = emptySet(); selMode = false
+                    scope.launch { withContext(Dispatchers.IO) { try { Api.feedDelete(ctx, c.id, "notifications", keys) } catch (e: Exception) {} } }
+                },
+                onClearAll = {
+                    items = emptyList(); selected = emptySet(); selMode = false
+                    scope.launch { withContext(Dispatchers.IO) { try { Api.feedClear(ctx, c.id, "notifications") } catch (e: Exception) {} } }
+                })
+            items.forEach { nrec ->
+                val isSel = selected.contains(nrec.key)
+                Card(colors = CardDefaults.cardColors(containerColor = if (isSel) Color(0xFF123A33) else CardC), shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.padding(bottom = 10.dp).fillMaxWidth()
+                        .clickable(enabled = selMode && nrec.key.isNotEmpty()) {
+                            selected = if (isSel) selected - nrec.key else selected + nrec.key
+                        }) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.Top) {
+                        if (selMode) { SelDot(isSel); Spacer(Modifier.width(12.dp)) }
+                        Icon(Icons.Rounded.ChatBubbleOutline, null, tint = Accent2, modifier = Modifier.size(22.dp).padding(top = 2.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(nrec.app, color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                Spacer(Modifier.weight(1f))
+                                Text(tfmt(nrec.ts), color = Mut, fontSize = 11.sp)
+                            }
+                            if (nrec.title.isNotBlank())
+                                Text(nrec.title, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            if (nrec.text.isNotBlank())
+                                Text(nrec.text, color = Mut, fontSize = 13.sp, maxLines = 4)
                         }
-                        if (nrec.title.isNotBlank())
-                            Text(nrec.title, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        if (nrec.text.isNotBlank())
-                            Text(nrec.text, color = Mut, fontSize = 13.sp, maxLines = 4)
                     }
                 }
             }
@@ -1167,8 +1214,11 @@ fun NotifPane(c: Api.Child) {
 @Composable
 fun MsgPane(c: Api.Child) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var msgs by remember(c.id) { mutableStateOf<List<Api.MsgRec>>(emptyList()) }
     var loading by remember(c.id) { mutableStateOf(true) }
+    var selMode by remember(c.id) { mutableStateOf(false) }
+    var selected by remember(c.id) { mutableStateOf<Set<String>>(emptySet()) }
     LaunchedEffect(c.id) {
         msgs = withContext(Dispatchers.IO) { try { Api.messages(ctx, c.id) } catch (e: Exception) { emptyList() } }
         loading = false
@@ -1176,19 +1226,84 @@ fun MsgPane(c: Api.Child) {
     when {
         loading -> Text("Yüklənir...", color = Mut, fontSize = 13.sp)
         msgs.isEmpty() -> InfoCard("Hələ mesaj siyahısı gəlməyib. Cihazda SMS icazəsi verilməlidir.")
-        else -> msgs.forEach { m ->
-            Card(colors = CardDefaults.cardColors(containerColor = CardC), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.ChatBubbleOutline, null, tint = Accent2, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(m.number.ifBlank { "?" }, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text(m.snippet, color = Mut, fontSize = 12.sp, maxLines = 1)
+        else -> {
+            FeedToolbar(msgs.size, selMode, selected.size,
+                onEnter = { selMode = true }, onCancel = { selMode = false; selected = emptySet() },
+                onDeleteSel = {
+                    val keys = selected.toList(); msgs = msgs.filter { it.key !in selected }
+                    selected = emptySet(); selMode = false
+                    scope.launch { withContext(Dispatchers.IO) { try { Api.feedDelete(ctx, c.id, "messages", keys) } catch (e: Exception) {} } }
+                },
+                onClearAll = {
+                    msgs = emptyList(); selected = emptySet(); selMode = false
+                    scope.launch { withContext(Dispatchers.IO) { try { Api.feedClear(ctx, c.id, "messages") } catch (e: Exception) {} } }
+                })
+            msgs.forEach { m ->
+                val isSel = selected.contains(m.key)
+                Card(colors = CardDefaults.cardColors(containerColor = if (isSel) Color(0xFF123A33) else CardC), shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.padding(bottom = 10.dp).fillMaxWidth()
+                        .clickable(enabled = selMode && m.key.isNotEmpty()) {
+                            selected = if (isSel) selected - m.key else selected + m.key
+                        }) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (selMode) { SelDot(isSel); Spacer(Modifier.width(12.dp)) }
+                        Icon(Icons.Rounded.ChatBubbleOutline, null, tint = Accent2, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(m.number.ifBlank { "?" }, color = Txt, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(m.snippet, color = Mut, fontSize = 12.sp, maxLines = 1)
+                        }
+                        Text(tfmt(m.ts), color = Mut, fontSize = 11.sp)
                     }
-                    Text(tfmt(m.ts), color = Mut, fontSize = 11.sp)
                 }
             }
         }
+    }
+}
+
+/** Header for a deletable feed: enters/exits selection mode and deletes selected
+ *  items or clears the whole feed. Deletion is server-side (parent view) only. */
+@Composable
+fun FeedToolbar(total: Int, selMode: Boolean, selCount: Int,
+                onEnter: () -> Unit, onCancel: () -> Unit, onDeleteSel: () -> Unit, onClearAll: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!selMode) {
+            Text("$total", color = Mut, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Card2).clickable { onEnter() }.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Delete, null, tint = Accent, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Seç / Sil", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        } else {
+            Icon(Icons.Rounded.Close, "ləğv", tint = Mut, modifier = Modifier.size(22.dp).clickable { onCancel() })
+            Spacer(Modifier.width(10.dp))
+            Text("$selCount seçildi", color = Txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Text("Hamısını sil", color = RedC, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0x22FF5A5A)).clickable { onClearAll() }.padding(horizontal = 11.dp, vertical = 7.dp))
+            Spacer(Modifier.width(8.dp))
+            val en = selCount > 0
+            Row(Modifier.clip(RoundedCornerShape(999.dp)).background(if (en) RedC else Card2)
+                .then(if (en) Modifier.clickable { onDeleteSel() } else Modifier).padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Delete, null, tint = if (en) Color.White else Mut, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Sil ($selCount)", color = if (en) Color.White else Mut, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+fun SelDot(on: Boolean) {
+    Box(
+        Modifier.size(22.dp).clip(CircleShape)
+            .then(if (on) Modifier.background(Accent) else Modifier.border(2.dp, Mut, CircleShape)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (on) Icon(Icons.Rounded.Check, null, tint = Color(0xFF04120D), modifier = Modifier.size(14.dp))
     }
 }
 

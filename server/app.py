@@ -238,6 +238,98 @@ def _append_blob(child_id: int, kind: str, items: list, cap: int = 300):
     _store_blob(child_id, kind, merged)
 
 
+# --- Accumulating feeds (calls / messages / notifications) ------------------
+# These feeds PERSIST on the server: once an item is seen it stays even if the
+# child deletes it from the phone, so deleted calls/SMS remain visible to the
+# parent. The parent can prune them (delete selected or clear all). Two guards
+# keep parent deletions from being resurrected by the child's next sync (which
+# re-sends the phone's current call log/SMS): a per-key tombstone set, and a
+# clear_before timestamp (items at or before it are ignored on ingest).
+
+FEED_KINDS = {"calls", "messages", "notifications"}
+
+
+def _item_key(kind: str, it: dict) -> str:
+    if not isinstance(it, dict):
+        return str(it)
+    ts = it.get("ts", "")
+    if kind == "calls":
+        return "%s|%s|%s" % (it.get("number", ""), ts, it.get("type", ""))
+    if kind == "messages":
+        return "%s|%s|%s" % (it.get("number", ""), ts, it.get("type", ""))
+    if kind == "notifications":
+        return "%s|%s|%s" % (it.get("pkg", ""), ts, it.get("title", ""))
+    return str(ts)
+
+
+def _read_meta(child_id: int, kind: str) -> dict:
+    v = _read_blob(child_id, kind + "__meta")
+    return v if isinstance(v, dict) else {}
+
+
+def _write_meta(child_id: int, kind: str, meta: dict):
+    _store_blob(child_id, kind + "__meta", meta)
+
+
+def _ingest_feed(child_id: int, kind: str, incoming: list, cap: int = 500):
+    """Merge newly-synced items into the persistent feed: de-duplicate by key,
+    skip anything the parent tombstoned or cleared, keep newest first."""
+    existing = _read_blob(child_id, kind)
+    meta = _read_meta(child_id, kind)
+    clear_before = int(meta.get("clear_before", 0) or 0)
+    tomb = set(meta.get("tomb", []))
+    seen = set(_item_key(kind, it) for it in existing if isinstance(it, dict))
+    add = []
+    for it in (incoming or []):
+        if not isinstance(it, dict):
+            continue
+        k = _item_key(kind, it)
+        try:
+            ts = int(it.get("ts", 0) or 0)
+        except Exception:
+            ts = 0
+        if ts and clear_before and ts <= clear_before:
+            continue
+        if k in seen or k in tomb:
+            continue
+        seen.add(k)
+        add.append(it)
+    merged = add + existing
+    merged.sort(key=lambda x: int(x.get("ts", 0) or 0) if isinstance(x, dict) else 0, reverse=True)
+    _store_blob(child_id, kind, merged[:cap])
+
+
+def _keyed(kind: str, items: list) -> list:
+    """Attach a stable `key` to each item so the parent can reference it when
+    deleting. Non-destructive: returns shallow copies."""
+    out = []
+    for it in items or []:
+        if isinstance(it, dict):
+            d = dict(it)
+            d["key"] = _item_key(kind, it)
+            out.append(d)
+    return out
+
+
+def _feed_delete(child_id: int, kind: str, keys: list):
+    kset = set(keys or [])
+    existing = _read_blob(child_id, kind)
+    remaining = [it for it in existing if _item_key(kind, it) not in kset]
+    _store_blob(child_id, kind, remaining)
+    meta = _read_meta(child_id, kind)
+    tomb = set(meta.get("tomb", [])) | kset
+    meta["tomb"] = list(tomb)[-3000:]  # cap tombstones
+    _write_meta(child_id, kind, meta)
+
+
+def _feed_clear(child_id: int, kind: str):
+    _store_blob(child_id, kind, [])
+    meta = _read_meta(child_id, kind)
+    meta["clear_before"] = int(time.time() * 1000)  # ms, matches item ts
+    meta["tomb"] = []  # superseded by clear_before
+    _write_meta(child_id, kind, meta)
+
+
 # --------------------------- parent ---------------------------
 
 @app.post("/parent/register")
@@ -672,21 +764,21 @@ def child_apps(body: AppsReq):
 @app.post("/child/calls")
 def child_calls(body: ListReq):
     child = child_by_devtoken(body.device_token)
-    _store_blob(child["id"], "calls", body.items)
+    _ingest_feed(child["id"], "calls", body.items)
     return {"ok": True}
 
 
 @app.post("/child/messages")
 def child_messages(body: ListReq):
     child = child_by_devtoken(body.device_token)
-    _store_blob(child["id"], "messages", body.items)
+    _ingest_feed(child["id"], "messages", body.items)
     return {"ok": True}
 
 
 @app.post("/child/notifications")
 def child_notifications(body: ListReq):
     child = child_by_devtoken(body.device_token)
-    _append_blob(child["id"], "notifications", body.items)
+    _ingest_feed(child["id"], "notifications", body.items)
     return {"ok": True}
 
 
@@ -694,7 +786,34 @@ def child_notifications(body: ListReq):
 def parent_notifications(child_id: int, authorization: str = Header(None)):
     parent = parent_by_token(authorization)
     _owned_child(parent["id"], child_id)
-    return {"notifications": _read_blob(child_id, "notifications")}
+    return {"notifications": _keyed("notifications", _read_blob(child_id, "notifications"))}
+
+
+class KeysReq(BaseModel):
+    keys: list = []
+
+
+@app.post("/parent/child/{child_id}/feed/{kind}/delete")
+def parent_feed_delete(child_id: int, kind: str, body: KeysReq, authorization: str = Header(None)):
+    """Delete selected items (by key) from a persistent feed. Tombstoned so the
+    child's next sync doesn't bring them back. Only affects the parent's copy."""
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    if kind not in FEED_KINDS:
+        raise HTTPException(400, "kind yanlışdır")
+    _feed_delete(child_id, kind, body.keys)
+    return {"ok": True}
+
+
+@app.post("/parent/child/{child_id}/feed/{kind}/clear")
+def parent_feed_clear(child_id: int, kind: str, authorization: str = Header(None)):
+    """Clear a whole feed and ignore anything at/older than now on re-sync."""
+    parent = parent_by_token(authorization)
+    _owned_child(parent["id"], child_id)
+    if kind not in FEED_KINDS:
+        raise HTTPException(400, "kind yanlışdır")
+    _feed_clear(child_id, kind)
+    return {"ok": True}
 
 
 @app.get("/child/blocked")
@@ -710,14 +829,14 @@ def child_blocked(device_token: str):
 def parent_calls(child_id: int, authorization: str = Header(None)):
     parent = parent_by_token(authorization)
     _owned_child(parent["id"], child_id)
-    return {"calls": _read_blob(child_id, "calls")}
+    return {"calls": _keyed("calls", _read_blob(child_id, "calls"))}
 
 
 @app.get("/parent/child/{child_id}/messages")
 def parent_messages(child_id: int, authorization: str = Header(None)):
     parent = parent_by_token(authorization)
     _owned_child(parent["id"], child_id)
-    return {"messages": _read_blob(child_id, "messages")}
+    return {"messages": _keyed("messages", _read_blob(child_id, "messages"))}
 
 
 @app.get("/parent/child/{child_id}/blocked")
