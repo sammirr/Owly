@@ -19,6 +19,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -886,7 +887,10 @@ fun AppsPane(c: Api.Child) {
         apps.isEmpty() -> InfoCard("Hələ tətbiq siyahısı gəlməyib. Cihazda icazələr verilməlidir.")
         else -> {
             val blockedApps = apps.filter { blocked.contains(it.pkg) }
-            val openApps = apps.filter { !blocked.contains(it.pkg) }
+            // Apps with a time window (but not blocked) get their own group at the
+            // top so it's clear at a glance which apps run on a schedule.
+            val scheduledApps = apps.filter { !blocked.contains(it.pkg) && limits[it.pkg]?.winOn == true }
+            val openApps = apps.filter { !blocked.contains(it.pkg) && limits[it.pkg]?.winOn != true }
 
             if (blockedApps.isNotEmpty()) {
                 Row(Modifier.padding(start = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -898,12 +902,29 @@ fun AppsPane(c: Api.Child) {
                 Spacer(Modifier.height(8.dp))
             }
 
+            if (scheduledApps.isNotEmpty()) {
+                Row(Modifier.padding(start = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("🕐 Vaxt cədvəli", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    Text("${scheduledApps.size}", color = Mut, fontSize = 12.sp)
+                }
+                Column(
+                    Modifier.fillMaxWidth()
+                        .border(1.dp, Accent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                        .background(Accent.copy(alpha = 0.05f), RoundedCornerShape(18.dp))
+                        .padding(8.dp)
+                ) {
+                    scheduledApps.forEach { app -> key(app.pkg) { AppRow(app, false, limits[app.pkg] ?: Api.AppLimit(), { toggle(app, it) }, { setLimit(app, it) }, { saveLimit(app, it) }) } }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+
             Row(Modifier.padding(start = 4.dp, top = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Açıq", color = Mut, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 Text("${openApps.size}", color = Mut, fontSize = 12.sp)
             }
-            if (openApps.isEmpty()) Text("Hamısı bloklanıb.", color = Mut, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
+            if (openApps.isEmpty()) Text("Hamısı bloklanıb və ya cədvəldə.", color = Mut, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
             openApps.forEach { app -> key(app.pkg) { AppRow(app, false, limits[app.pkg] ?: Api.AppLimit(), { toggle(app, it) }, { setLimit(app, it) }, { saveLimit(app, it) }) } }
         }
     }
