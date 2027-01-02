@@ -60,11 +60,21 @@ class BlockerService : AccessibilityService() {
                 // app fires no UI events (idle game/video). Throttled to ~8s.
                 val fg = fgPkg
                 if (fg.isNotEmpty() && !fg.contains("launcher") && fg != "com.android.systemui") {
-                    val now = System.currentTimeMillis()
-                    if (now - lastLimitCheck > 8000) {
-                        lastLimitCheck = now
-                        if (outsideWindow(fg)) { fgPkg = ""; performGlobalAction(GLOBAL_ACTION_HOME); notifyWindow() }
-                        else if (overAppLimit(fg)) { fgPkg = ""; performGlobalAction(GLOBAL_ACTION_HOME); notifyLimit() }
+                    // Blocked-list check is cheap (just a prefs read), so run it every
+                    // tick: an app blocked by the parent while the child is already
+                    // inside it (e.g. sitting in a game that fires no window events)
+                    // then closes within ~1s, instead of only when the child next
+                    // switches screens. Window/limit checks query usage stats, so they
+                    // stay throttled to ~8s as before.
+                    if (blockedSet().contains(fg)) {
+                        fgPkg = ""; performGlobalAction(GLOBAL_ACTION_HOME); notifyBlocked()
+                    } else {
+                        val now = System.currentTimeMillis()
+                        if (now - lastLimitCheck > 8000) {
+                            lastLimitCheck = now
+                            if (outsideWindow(fg)) { fgPkg = ""; performGlobalAction(GLOBAL_ACTION_HOME); notifyWindow() }
+                            else if (overAppLimit(fg)) { fgPkg = ""; performGlobalAction(GLOBAL_ACTION_HOME); notifyLimit() }
+                        }
                     }
                 }
             } catch (e: Exception) {}
